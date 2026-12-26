@@ -1,0 +1,283 @@
+/* lab.js — ส่วนต่อของ Engine: อินดิเคเตอร์, นับคลื่น Elliott, เทียบอดีต, ฉากทัศน์, ทดสอบ SL/TP
+ * กติกาเดิม: ทุกฟังก์ชันรับ end และใช้เฉพาะแท่งที่ ≤ end
+ */
+(function (root) {
+'use strict';
+const E = root.Engine || require('./engine.js');
+const F = n => new Float64Array(n);
+const bell = (x, mid, w) => Math.exp(-0.5 * ((x - mid) / w) ** 2);
+
+/* ---------- แข่งแตะ: ราคาแตะ +up หรือ −dn ก่อนกัน (หน่วยราคา) ---------- */
+E.race = function (D, i, s, up, dn, max, stop) {
+  const c = D.c[i], hiT = c + (s > 0 ? up : dn), loT = c - (s > 0 ? dn : up), last = Math.min(stop == null ? D.n - 1 : stop, i + max);
+  for (let j = i + 1; j <= last; j++) {
+    const H = D.h[j] >= hiT, L = D.l[j] <= loT;
+    if (H && L) return 0;                       // แท่งเดียวแตะทั้งสองฝั่ง: ไม่รู้ลำดับ ไม่นับ
+    if (H) return s > 0 ? 1 : -1;
+    if (L) return s > 0 ? -1 : 1;
+  }
+  return 0;
+};
+// ความแม่นของสัญญาณ: หลังสัญญาณ ราคาไปถูกทาง 1.5 ATR ก่อนผิดทาง 1.5 ATR กี่ครั้ง (โยนเหรียญ = 50%)
+E.hitRate = function (K, list, end) {
+  let w = 0, n = 0;
+  for (const s of list) {
+    if (s.i >= end) break;
+    const r = E.race(K.D, s.i, s.s, 1.5 * K.A[s.i], 1.5 * K.A[s.i], 200, end);
+    if (r) { n++; if (r > 0) w++; }
+  }
+  return { n, w, p: n ? w / n : 0 };
+};
+
+/* ---------- อินดิเคเตอร์ ---------- */
+E.ribbon = K => [8, 11, 15, 20, 26, 33, 41, 50, 60, 72].map(n => E.ema(K.D.c, n));
+
+// เส้นเทรนด์หลัก + ป้าย Buy/Sell เมื่อราคาย่อสวนเส้นแล้วกลับตัว
+E.trendBand = function (K) {
+  const D = K.D, n = D.n, base = E.ema(E.ema(D.c, 90), 12), dir = new Int8Array(n), e8 = E.ema(D.c, 8), sig = [];
+  let d = 0, cool = -99, dip = -99;
+  for (let i = 0; i < n; i++) {
+    const sl = i > 6 ? (base[i] - base[i - 6]) / K.A[i] : 0;
+    if (sl > 0.1) d = 1; else if (sl < -0.1) d = -1;
+    dir[i] = d;
+    if (d && (D.c[i] - e8[i]) * d < -0.8 * K.A[i]) dip = i;
+    if (d && i > 120 && i - dip <= 4 && i > dip && (D.c[i] - e8[i]) * d > 0 && (D.c[i] - D.o[i]) * d > 0 && i - cool > 10) { sig.push({ i, s: d }); cool = i; dip = -99; }
+  }
+  return { base, dir, sig, w: E.sma(K.A, 60) };
+};
+
+// คลื่นขอบบน/ล่าง: ราคาแทงออกนอกขอบแล้วปิดกลับเข้ามา = สัญญาณ
+E.waves = function (K) {
+  const D = K.D, n = D.n, mid = E.ema(E.ema(D.c, 18), 9), w = E.sma(K.A, 60), up = F(n), dn = F(n), sig = [];
+  let cs = -99, cb = -99;
+  for (let i = 0; i < n; i++) {
+    up[i] = mid[i] + 2.3 * w[i]; dn[i] = mid[i] - 2.3 * w[i];
+    if (i < 60) continue;
+    if (D.h[i] > up[i] && D.c[i] < up[i] && D.c[i] < D.o[i] && i - cs > 8) { sig.push({ i, s: -1 }); cs = i; }
+    if (D.l[i] < dn[i] && D.c[i] > dn[i] && D.c[i] > D.o[i] && i - cb > 8) { sig.push({ i, s: 1 }); cb = i; }
+  }
+  return { mid, up, dn, w, sig };
+};
+
+// โปรไฟล์วอลุ่มของช่วงที่เห็น แยกแรงซื้อ/แรงขาย
+E.profile = function (D, from, to, rows) {
+  let hi = -Infinity, lo = Infinity;
+  for (let i = from; i <= to; i++) { hi = Math.max(hi, D.h[i]); lo = Math.min(lo, D.l[i]); }
+  const buy = F(rows), sell = F(rows), st = (hi - lo) / rows || 1;
+  for (let i = from; i <= to; i++) {
+    const a = Math.max(0, Math.floor((D.l[i] - lo) / st)), b = Math.min(rows - 1, Math.floor((D.h[i] - lo) / st)), k = b - a + 1;
+    for (let r = a; r <= b; r++) { buy[r] += D.b[i] / k; sell[r] += (D.v[i] - D.b[i]) / k; }
+  }
+  let poc = 0, max = 0;
+  for (let r = 0; r < rows; r++) if (buy[r] + sell[r] > max) { max = buy[r] + sell[r]; poc = r; }
+  return { lo, st, rows, buy, sell, max, poc: lo + (poc + 0.5) * st };
+};
+
+/* ---------- นับคลื่น Elliott ----------
+ * ลองซิกแซกหลายขนาด ทุกจุดเริ่มที่เป็นไปได้ ตัดชุดที่ผิดกฎทิ้ง แล้วให้คะแนนตามสัดส่วน Fibonacci
+ * กฎ: คลื่น 2 ห้ามย่อเกินต้นคลื่น 1 · คลื่น 3 ห้ามสั้นสุด · คลื่น 4 ห้ามทับยอดคลื่น 1
+ * ความยาวคลื่นวัดเป็นเปอร์เซ็นต์ของราคา (log) ตามหนังสือ Elliott Wave Principle ไม่ใช่เป็นดอลลาร์ กรอบเล็กแทบไม่ต่างกัน แต่กรอบวันกับสัปดาห์ต่างมาก และเป้าขาลงไม่มีทางติดลบ
+ */
+E.elliott = function (K, end) {
+  const D = K.D, from = Math.max(0, end - 900), all = [];
+  const cut = k => D[k].slice(from, end + 1), d = E.series(cut('t'), cut('o'), cut('h'), cut('l'), cut('c'), cut('v'), cut('b')), A = K.A.slice(from, end + 1), n = d.n - 1;
+  for (const k of [2.4, 3, 3.8, 4.8, 6, 7.5, 9.5, 12]) {
+    const P = E.zigzag(d, A, k); if (P.length < 3) continue;
+    P.push(Object.assign(E.tail(d, P[P.length - 1], n), { live: true }));
+    for (let s = Math.max(0, P.length - 9); s <= P.length - 4; s++) {
+      const Q = P.slice(s, s + 6), dir = Math.sign(Q[1].p - Q[0].p), w = [];
+      for (let j = 1; j < Q.length; j++) w.push(Math.abs(Math.log(Q[j].p / Q[j - 1].p)));
+      const N = w.length, rest = P.slice(s + 6), up = (a, b) => (a - b) * dir > 0;
+      if (w[1] >= w[0] || !up(Q[2].p, Q[0].p)) continue;                                  // กฎคลื่น 2
+      if (!up(Q[3].p, Q[1].p)) continue;                                                   // คลื่น 3 ต้องผ่านยอดคลื่น 1
+      if (N >= 4 && !up(Q[4].p, Q[1].p)) continue;                                         // กฎคลื่น 4
+      if (N >= 5 && (w[2] < w[0] && w[2] < w[4])) continue;                                // กฎคลื่น 3
+      if (N >= 5 && !up(Q[5].p, Q[3].p) && !Q[5].live) continue;                           // คลื่น 5 จบแล้วต้องทำจุดใหม่
+      if (rest.length > 3) continue;
+      const sc = [bell(w[1] / w[0], 0.6, 0.18), Math.max(bell(w[2] / w[0], 1.62, 0.5), bell(w[2] / w[0], 2.62, 0.6))];
+      if (N >= 4) sc.push(bell(w[3] / w[2], 0.4, 0.15));
+      if (N >= 5 && up(Q[5].p, Q[3].p)) sc.push(Math.max(bell(w[4] / w[0], 1, 0.3), bell(w[4] / (w[0] + w[2] - w[1]), 0.62, 0.2)));
+      const span = Q[Q.length - 1].i - Q[0].i, size = Math.abs(Q[Q.length - 1].p - Q[0].p) / A[n];
+      let abc = null;
+      if (rest.length) {                                                                    // หลังคลื่น 5: A-B-C
+        abc = rest; const t = Q[5].p;
+        if (rest.some(r => up(r.p, t) || up(Q[0].p, r.p))) continue;                       // ต้องอยู่ระหว่างต้นคลื่น 1 กับยอดคลื่น 5
+        if (rest.length >= 3) sc.push(bell(Math.log(rest[2].p / rest[1].p) / Math.log(rest[0].p / t), 1, 0.35));
+      }
+      const fit = sc.reduce((a, b) => a + b, 0) / sc.length;
+      all.push({ k, dir, pts: Q.concat(abc || []), n: N, abc: abc ? abc.length : 0, fit, rank: fit + Math.min(0.25, size / 80) + Math.min(0.15, span / 900) + (N >= 4 ? 0.1 : 0) });
+    }
+  }
+  if (!all.length) return null;
+  all.sort((a, b) => b.rank - a.rank);
+  const W = all[0], Q = W.pts, dir = W.dir, live = Q[Q.length - 1].live;
+  W.pts = Q.map(q => ({ i: q.i + from, p: q.p, s: q.s, live: !!q.live }));
+  const len = (a, b) => Math.abs(Math.log(Q[a].p / Q[b].p)), go = (p, k) => p * Math.exp(k);      // go = เดินจากราคา p ไปอีก k (หน่วย log)
+  // เป้าคลื่น 5 เทียบคลื่น 1 · ถ้าคลื่น 3 สั้นกว่าคลื่น 1 คลื่น 5 ต้องสั้นกว่าคลื่น 3 ไม่งั้นคลื่น 3 จะกลายเป็นคลื่นที่สั้นสุดซึ่งผิดกฎ
+  const five = p => { const w1 = len(0, 1), w3 = len(2, 3); let a = 0.8 * w1, b = 1.2 * w1; if (w3 < w1) { b = w3; a = Math.min(a, 0.618 * w1); if (a > 0.95 * b) a = 0.8 * b; } return [go(p, dir * a), go(p, dir * b)]; };
+  // เป้าคลื่น 4: ย่อ 0.3–0.5 ของคลื่น 3 แต่ไม่ล้ำเข้าเขตคลื่น 1
+  const four = () => { const lim = Q[1].p, f = k => go(Q[3].p, -dir * k * len(2, 3)), in1 = p => (p - lim) * dir <= 0, a = f(0.3), b = f(0.5); return [in1(a) ? Math.sqrt(Q[3].p * lim) : a, in1(b) ? lim : b]; };
+  // คลื่นที่กำลังเดินอยู่ เป้า และจุดที่ทำให้การนับนี้ผิด
+  if (W.abc) {
+    const top = Q[5].p, whole = len(0, 5);
+    W.now = 'ABC'[W.abc - 1]; W.bad = top;
+    if (W.abc === 1) { W.zone = [go(top, -dir * 0.382 * whole), go(top, -dir * 0.618 * whole)]; W.next = -dir; }
+    else if (W.abc === 2) { W.zone = [go(Q[6].p, dir * 0.5 * len(5, 6)), go(Q[6].p, dir * 0.786 * len(5, 6))]; W.next = dir; W.then = [go(Q[7].p, -dir * 0.8 * len(5, 6)), go(Q[7].p, -dir * 1.2 * len(5, 6))]; }
+    else { W.zone = [go(Q[7].p, -dir * 0.8 * len(5, 6)), go(Q[7].p, -dir * 1.2 * len(5, 6))]; W.bad = Q[7].p; W.next = -dir; }
+    W.done = (Q[Q.length - 1].p - W.zone[0]) * W.next >= 0;
+  } else if (W.n === 5) { W.now = '5'; W.zone = five(Q[4].p); W.bad = Q[4].p; W.next = dir; W.done = (Q[5].p - W.zone[0]) * dir >= 0; }
+  else if (W.n === 4) { W.now = '4'; W.zone = four(); W.bad = Q[1].p; W.next = -dir; W.done = (W.zone[0] - Q[4].p) * dir >= 0; W.then = five(Q[4].p); }
+  else { W.now = '3'; W.zone = [go(Q[2].p, dir * 1.3 * len(0, 1)), go(Q[2].p, dir * 1.8 * len(0, 1))]; W.bad = Q[2].p; W.next = dir; W.done = (Q[3].p - W.zone[0]) * dir >= 0; }
+  W.live = live;
+  const alt = all.find(a => a !== W && (a.dir !== W.dir || a.n !== W.n || a.abc !== W.abc));
+  if (alt) W.alt = { dir: alt.dir, now: alt.abc ? 'ABC'[alt.abc - 1] : String(alt.n), fit: alt.fit };
+  return W;
+};
+
+/* ---------- เทียบอดีต: ช่วงที่หน้าตาเหมือนตอนนี้ แล้วหลังจากนั้นเกิดอะไรขึ้น ----------
+ * ระยะวัดเป็นเปอร์เซ็นต์ของราคาเทียบกับ ATR เป็นเปอร์เซ็นต์ (far) แล้วแปลงกลับเป็นราคาด้วย at() กรอบเล็กเท่ากับวัดเป็นดอลลาร์ กรอบใหญ่ราคาไม่มีทางติดลบ
+ */
+const far = (p, c, a) => Math.log(p / c) * c / a, near = (x, c, a) => c * Math.exp(x * a / c); E.far = far;
+E.similar = function (K, end, o) {
+  o = Object.assign({ len: 48, ahead: 36, top: 40 }, o);
+  const D = K.D, L = o.len, x = F(L), a0 = K.A[end], c0 = D.c[end], list = [];
+  if (end < L + 300) return null;
+  for (let j = 0; j < L; j++) x[j] = far(D.c[end - L + 1 + j], c0, a0);
+  for (let e = L + 60; e <= end - L - o.ahead; e++) {
+    const a = K.A[e], c = D.c[e]; let d = 0;
+    for (let j = 0; j < L; j++) { const v = far(D.c[e - L + 1 + j], c, a) - x[j]; d += v * v * (0.4 + 0.6 * j / L); }
+    list.push([d, e]);
+  }
+  list.sort((p, q) => p[0] - q[0]);
+  const hit = [];
+  for (const [d, e] of list) {
+    if (hit.length >= o.top) break;
+    if (hit.some(h => Math.abs(h.e - e) < L / 2)) continue;
+    const p = F(o.ahead + 1); for (let j = 1; j <= o.ahead; j++) p[j] = far(D.c[e + j], D.c[e], K.A[e]);
+    let sx = 0, sy = 0, sxy = 0, sxx = 0, syy = 0;
+    for (let j = 0; j < L; j++) { const u = x[j], v = far(D.c[e - L + 1 + j], D.c[e], K.A[e]); sx += u; sy += v; sxy += u * v; sxx += u * u; syy += v * v; }
+    const cor = (L * sxy - sx * sy) / Math.sqrt((L * sxx - sx * sx) * (L * syy - sy * sy));
+    hit.push({ e, d, cor, p });
+  }
+  const q = r => { const y = F(o.ahead + 1); for (let j = 1; j <= o.ahead; j++) { const s = hit.map(h => h.p[j]).sort((m, n) => m - n); y[j] = s[Math.min(s.length - 1, Math.floor(r * s.length))]; } return y; };
+  const up = hit.filter(h => h.p[o.ahead] > 0).length;
+  return { hit, n: hit.length, up, ahead: o.ahead, len: L, lo: q(0.2), mid: q(0.5), hi: q(0.8), pool: list.length, at: v => near(v, c0, a0) };
+};
+
+/* ---------- สามฉากทัศน์: ด่านบน ด่านล่าง และในกรอบ พร้อมความถี่จริงจากอดีต ---------- */
+E.levelsAt = function (K, end, r, more) {
+  const c = K.D.c[end], a = K.A[end], up = [], dn = [];
+  const add = (p, tag) => { if (p > c + 0.8 * a) up.push({ p, tag }); else if (p < c - 0.8 * a) dn.push({ p, tag }); };
+  r.liq.bsl.forEach(x => add(x.p, 'BSL')); r.liq.ssl.forEach(x => add(x.p, 'SSL'));
+  r.zones.forEach(z => add(z.s < 0 ? z.bot : z.top, z.s < 0 ? 'Supply' : 'Demand'));
+  r.gaps.forEach(g => add((g.top + g.bot) / 2, 'FVG'));
+  if (r.leg) [0.382, 0.5, 0.618].forEach(f => add(r.leg.at(f), 'Fibo ' + f)); (more || []).forEach(q => add(q.p, q.tag));      // more = แนวของวันก่อนและสัปดาห์ก่อน
+  up.sort((x, y) => x.p - y.p); dn.sort((x, y) => y.p - x.p); return { up, dn };      // ใกล้ไปไกล
+};
+E.scenarios = function (K, end, r, sim, more) {
+  const a = K.A[end], c = K.D.c[end], L = E.levelsAt(K, end, r, more);
+  // แนวแรกตั้งแต่ราคา p ออกไป รวมชื่อของแนวที่อยู่ถัดไปไม่เกิน 0.6 ATR
+  const get = (A, s, p) => { const l = A.find(q => (q.p - p) * s >= 0); return l && { p: l.p, tag: [...new Set(A.filter(q => (q.p - l.p) * s >= 0 && (q.p - l.p) * s < 0.6 * a).map(q => q.tag))].join(' + ') }; };
+  const pick = (A, s) => {
+    const x = get(A, s, c + s * 1.5 * a) || get(A, s, c) || { p: near(s * 3, c, a), tag: '3 ATR' };
+    return [x, get(A, s, x.p + s * 1.2 * a) || { p: x.p * near(s * 2.5, c, a) / c, tag: '+2.5 ATR' }];
+  };
+  const U = pick(L.up, 1), N = pick(L.dn, -1), du = far(U[0].p, c, a), dd = far(N[0].p, c, a), max = 48;
+  const count = es => { let u = 0, d = 0, f = 0; for (const e of es) { const v = K.D.c[e], x = E.race(K.D, e, 1, near(du, v, K.A[e]) - v, v - near(dd, v, K.A[e]), max, end); if (x > 0) u++; else if (x < 0) d++; else f++; } const n = es.length || 1; return { n: es.length, up: u / n, dn: d / n, flat: f / n }; };
+  const every = []; for (let e = 300; e < end - max; e += 7) every.push(e);
+  return { up: U, dn: N, max, like: count(sim ? sim.hit.map(h => h.e) : []), base: count(every) };
+};
+
+/* ---------- ลอง SL/TP 36 แบบ กับจุดเข้าจริงในอดีต ----------
+ * avg = กำไรเฉลี่ยต่อไม้ (หน่วย R) ก่อนหักสเปรด · inv = ค่าเฉลี่ยของ 1/ความเสี่ยง → หลังหัก = avg − สเปรด × inv
+ */
+E.SLS = [0.75, 1, 1.5, 2, 3, 4];
+E.TPS = [1, 1.5, 2, 3, 4, 6];
+E.grid = function (K, trades) {
+  const D = K.D;
+  return E.SLS.map(sl => E.TPS.map(tp => {
+    let s = 0, w = 0, n = 0, v = 0;
+    for (const x of trades) {
+      const a = K.A[x.i], risk = sl * a, S = x.entry - x.s * risk, T = x.entry + x.s * tp * a; let r = null;
+      for (let j = x.fill, m = Math.min(D.n - 1, x.fill + 288); j <= m; j++) {
+        if (x.s > 0 ? D.l[j] <= S : D.h[j] >= S) { r = -1; break; }
+        if (j > x.fill && (x.s > 0 ? D.h[j] >= T : D.l[j] <= T)) { r = tp / sl; w++; break; }
+        if (j === m) r = (D.c[j] - x.entry) * x.s / risk;
+      }
+      if (r != null) { s += r; v += 1 / risk; n++; }
+    }
+    return { sl, tp, avg: n ? s / n : 0, inv: n ? v / n : 0, win: n ? w / n : 0, n };
+  }));
+};
+
+/* ---------- ปฏิทินของกราฟ ----------
+ * ปกติวันเริ่ม 00:00 UTC (07:00 น. ไทย) และสัปดาห์เริ่มวันจันทร์ เหมือนแท่ง 1d กับ 1w ของ Binance
+ * แบบนิวยอร์ก: วันเริ่มตอนนิวยอร์กปิด 17:00 น. ซึ่งตรงกับ 00:00 ของเซิร์ฟเวอร์โบรก GMT+2/+3
+ */
+const NYF = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric' }), nyMemo = new Map();
+E.ny = t => {                                                  // นิวยอร์กช้ากว่า UTC กี่วินาที ณ เวลานั้น (ตามเวลาออมแสงให้เอง)
+  const h = Math.floor(t / 3600); let v = nyMemo.get(h);
+  if (v == null) { const p = {}; for (const x of NYF.formatToParts(h * 3.6e6)) p[x.type] = +x.value; v = h * 3600 - Date.UTC(p.year, p.month - 1, p.day, p.hour) / 1000; nyMemo.set(h, v); }
+  return v;
+};
+const easter = y => {                                          // วันอาทิตย์อีสเตอร์ (สูตร Meeus/Jones/Butcher)
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, h = (19 * a + b - (b >> 2) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30, l = (32 + 2 * (b % 4) + 2 * (c >> 2) - h - c % 4) % 7, q = h + l - 7 * Math.floor((a + 11 * h + 22 * l) / 451) + 114;
+  return Date.UTC(y, Math.floor(q / 31) - 1, q % 31 + 1) / 1000;
+};
+// วันที่ตลาดทองหลัก (COMEX) ไม่เปิดเลย: เสาร์ อาทิตย์ ปีใหม่ Good Friday คริสต์มาส (คริสต์มาสตรงวันเสาร์หยุดวันศุกร์ก่อนหน้า ตรงวันอาทิตย์หยุดวันจันทร์ ปีใหม่ตรงวันอาทิตย์หยุดวันจันทร์) · p = เที่ยงคืนของวันนั้น
+E.off = p => {
+  const d = new Date(p * 1000), m = d.getUTCMonth(), n = d.getUTCDate(), w = d.getUTCDay();
+  return w % 6 === 0 || m === 0 && (n === 1 || n === 2 && w === 1) || m === 11 && (n === 25 || n === 24 && w === 5 || n === 26 && w === 1) || w === 5 && (m === 2 || m === 3) && p === easter(d.getUTCFullYear()) - 172800;
+};
+// ตลาดทองหลักปิดอยู่ไหม: ปิด 17:00 น. นิวยอร์กก่อนวันหยุด (วันก่อนคริสต์มาสปิด 13:45) เปิดอีกที 18:00 น. ของคืนก่อนวันทำการถัดไป
+E.shut = t => {
+  const p = t - E.ny(t), n = E.slot(p, 86400), s = p - n, x = E.off(n + 86400), d = new Date((n + 86400) * 1000), m = d.getUTCDate();      // x = พรุ่งนี้หยุด
+  return s >= 64800 ? x : E.off(n) || x && s >= (d.getUTCMonth() === 11 && (m === 25 || m === 24 && d.getUTCDay() === 5) ? 49500 : 61200);
+};
+E.idle = t => E.shut(t) || new Date((t - E.ny(t)) * 1000).getUTCHours() === 17;      // รวมช่วงพักทุกวัน 17:00–18:00 น. นิวยอร์ก ซึ่งโบรกไม่มีแท่งราคา
+E.cal = function (ny) {
+  const off = t => ny ? 25200 - E.ny(t) : 0, back = p => p - off(p - off(p));      // p = เวลาบนนาฬิกาที่วันเริ่ม 00:00 พอดี
+  const ymd = (p, y, m) => { const d = new Date(p * 1000); return Date.UTC(d.getUTCFullYear() + y, m == null ? 0 : d.getUTCMonth() + m, 1) / 1000; };
+  const lo = { D: p => E.slot(p, 86400), W: p => E.slot(p, 604800), M: p => ymd(p, 0, 0), Y: p => ymd(p, 0) }, hi = { D: p => p + 86400, W: p => p + 604800, M: p => ymd(p, 0, 1), Y: p => ymd(p, 1) };
+  return (t, u) => { const p = lo[u](t + off(t)); return { p, t: back(p), end: back(hi[u](p)) }; };      // ช่วง u (วัน สัปดาห์ เดือน ปี) ที่เวลา t อยู่
+};
+const from = (D, t) => { let a = 0, b = D.n; while (a < b) { const m = (a + b) >> 1; if (D.t[m] < t) a = m + 1; else b = m; } return a; };      // แท่งแรกที่เริ่มตั้งแต่ t
+E.from = from;
+// แนวของช่วงเวลา: สูงสุดกับต่ำสุดของช่วงก่อนหน้าที่จบแล้ว และราคาเปิดของช่วงนี้ ใช้เฉพาะแท่งที่ปิดแล้ว ณ now
+// rest(p, t, end) = วันนั้นตลาดหลักหยุด "วันก่อนหน้า" ของวันจันทร์จึงเป็นวันศุกร์ · skip(t) = แท่งที่ไม่นับ · ข้อมูลไม่ครบช่วง = ไม่ตอบ
+E.span = function (D, step, now, u, cal, rest, skip) {
+  const cur = cal(now, u); let z = from(D, now - step + 1), pre = cal(cur.t - 1, u); while (rest && u === 'D' && pre.end > D.t[0] && rest(pre.p, pre.t, pre.end)) pre = cal(pre.t - 1, u);
+  const a = from(D, pre.t), b = Math.min(z, from(D, pre.end)), no = i => !!skip && skip(D.t[i]); let i0 = from(D, cur.t); if (!z || D.t[0] > pre.t || b <= a) return null;
+  const H = { s: 1, p: -Infinity, t: 0 }, L = { s: -1, p: Infinity, t: 0 }; let up = -Infinity, dn = Infinity;
+  for (let i = a; i < b; i++) { if (no(i)) continue; if (D.h[i] > H.p) { H.p = D.h[i]; H.t = D.t[i]; } if (D.l[i] < L.p) { L.p = D.l[i]; L.t = D.t[i]; } }
+  for (let i = b; i < z; i++) if (!no(i)) { up = Math.max(up, D.h[i]); dn = Math.min(dn, D.l[i]); }
+  while (i0 < z && no(i0)) i0++; if (!H.t) return null;
+  const c = D.c[z - 1]; for (const q of [H, L]) q.st = (q.s > 0 ? up > q.p : dn < q.p) ? ((c - q.p) * q.s > 0 ? 2 : 1) : 0;      // 0 ยังไม่ผ่าน · 1 ผ่านไปแล้วกลับเข้ามา · 2 อยู่เลยเส้น
+  return { u, cur, pre, hi: H, lo: L, c, open: i0 < z ? { p: D.o[i0], t: D.t[i0] } : null };
+};
+// ที่ผ่านมา แท่งที่ไปเลยสูง/ต่ำของแท่งก่อนหน้าปิดอยู่นอกเส้นได้กี่ครั้ง: [ไปเลย, ปิดนอกเส้น] · ใช้แค่สูง ต่ำ ปิด ของแท่งที่ปิดแล้ว จึงไม่ต้องเดาลำดับในแท่ง
+// เกณฑ์เทียบคือ 50%: ถ้าราคาเดินสุ่ม หลังแตะเส้นแล้วมีโอกาสปิดเหนือกับใต้เส้นเท่ากัน (reflection principle)
+E.held = function (D, end, off) {
+  const r = { n: 0, up: [0, 0], dn: [0, 0] }; let j = -1;
+  for (let i = 0; i <= end; i++) {
+    if (off && off(D.t[i])) continue;
+    if (j >= 0) { r.n++; if (D.h[i] > D.h[j]) { r.up[0]++; if (D.c[i] > D.h[j]) r.up[1]++; } if (D.l[i] < D.l[j]) { r.dn[0]++; if (D.c[i] < D.l[j]) r.dn[1]++; } }
+    j = i;
+  }
+  return r;
+};
+// จุดเริ่มช่วงใหม่ที่ตกอยู่ในแท่ง a ถึง z: i เป็นตำแหน่งขอบซ้ายของช่วง (มีเศษได้ถ้าช่วงเริ่มกลางแท่ง)
+E.cuts = function (D, step, a, z, u, cal) {
+  const r = [], last = D.t[z] + step; let q = cal(D.t[a], u); if (q.t < D.t[a]) q = cal(q.end, u);
+  for (; q.t <= last && r.length < 400; q = cal(q.end, u)) { const i = Math.min(z + 1, from(D, q.t)), j = i - 1; r.push({ p: q.p, t: q.t, i: q.t === last ? z + 1 : j >= a && q.t < D.t[j] + step ? j + (q.t - D.t[j]) / step : i }); }
+  return r;
+};
+
+// งานคำนวณชุดใหญ่ชุดเดียวจบ: ใช้ทั้งในหน้าเว็บและใน worker.js
+E.study = function (K, progress) {
+  const T = E.backtest(K, { cost: 0, progress });
+  return { T, grid: E.grid(K, T), from: K.D.t[0], to: K.D.t[K.D.n - 1] };
+};
+
+if (typeof module !== 'undefined') module.exports = E;
+})(typeof self !== 'undefined' ? self : globalThis);
