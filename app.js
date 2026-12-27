@@ -14,7 +14,7 @@ const SYM = {
 const TF = { 60: ['1m', '1 นาที'], 300: ['5m', '5 นาที'], 900: ['15m', '15 นาที'], 1800: ['30m', '30 นาที'], 3600: ['1h', '1 ชั่วโมง'], 14400: ['4h', '4 ชั่วโมง'], 86400: ['1D', '1 วัน'], 604800: ['1W', '1 สัปดาห์'] }, DAY = 86400, WEEK = 604800;
 const SPEED = [1, 3, 10];
 
-const S = { sym: 'xau', tf: 300, time: CLIP, live: false, ind: {}, spread: { xau: 0.3, btc: 5 }, off: {}, lot: { bal: '1000', risk: '1' }, view: 'plan', open: false, wide: false, bar: false, speed: 1, bell: false, cut: 'utc' };
+const S = { sym: 'xau', tf: 300, time: CLIP, live: false, ind: { rsi: true }, spread: { xau: 0.3, btc: 5 }, off: {}, lot: { bal: '1000', risk: '1' }, view: 'plan', open: false, wide: false, bar: false, speed: 1, bell: false, cut: 'utc' };
 const DB = {};                                                 // DB[สินทรัพย์] = { base แท่ง 5 นาที, one แท่ง 1 นาที, day แท่งวัน, big, year }
 let G = null;                                                  // ชุดที่แสดงอยู่: { D, K, end }
 let A = null;                                                  // ผลงาน AI ที่อยู่บนกราฟ: { kind: 'ai' | 'wave' | 'fork' | 'twin', … }
@@ -36,7 +36,7 @@ const el = (t, a, ...k) => {
 };
 const face = (id, s) => { const c = el('canvas', { width: s * 3, height: s * 3, 'aria-hidden': 'true' }), g = c.getContext('2d'); g.scale(3, 3); critter(g, id, s * 0.53, s * 0.52, s * 0.62, 999, 1); return c; };
 let toastT = 0; const toast = s => { $('toast').textContent = s; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 3400); };
-const save = () => { try { const { sym: a, tf, ind, spread, lot, off, wide, cut } = S; localStorage.setItem('songgraph', JSON.stringify({ sym: SYM[a].file ? 'xau' : a, tf: SYM[a].file ? 300 : tf, ind, spread, lot, off, wide, cut })); } catch (e) { /* ไม่มีที่เก็บก็ใช้งานได้ */ } };
+const save = () => { try { const { sym: a, tf, ind, spread, lot, off, wide, cut } = S; localStorage.setItem('songgraph', JSON.stringify({ v: 2, sym: SYM[a].file ? 'xau' : a, tf: SYM[a].file ? 300 : tf, ind, spread, lot, off, wide, cut })); } catch (e) { /* ไม่มีที่เก็บก็ใช้งานได้ */ } };
 
 /* ---------- ข้อมูลราคา ---------- */
 async function get(url, say) {
@@ -127,7 +127,7 @@ async function year(say) {                                     // ทั้ง�
   d.year[tf] = await new Promise(ok => {
     const local = () => setTimeout(() => ok(E.study(E.prepare(tf === 300 ? d.all : E.resample(d.all, tf)))), 30);
     try {
-      const w = new Worker('worker.js?v=e6fc9ea0'); w.onerror = () => { w.terminate(); local(); };
+      const w = new Worker('worker.js?v=d9bd335c'); w.onerror = () => { w.terminate(); local(); };
       w.onmessage = e => { if (e.data.done) { w.terminate(); ok(e.data.done); } else say(`ทดสอบไปแล้ว ${Math.round(e.data.p * 100)}%`); };
       w.postMessage({ id: 1, D: d.all, sec: tf, step: 300 });
     } catch (e) { local(); }
@@ -177,11 +177,17 @@ function pulse() {                                             // ปุ่ม�
   const b = $('when'), s = S.live || Live.state === 'wait' ? Live.state : '', y = when(S.time, 1), t = STATE[s] || (S.tf >= DAY && /\d{4}$/.test(y) ? y : when(S.time, 0, null, 1)); b.dataset.s = STATE[s] ? s : ''; b.lastElementChild.textContent = t;
   b.setAttribute('aria-label', STATE[s] ? `ราคา${t} แตะเพื่อย้อนเวลา` : `ย้อนเวลา ตอนนี้ดูอยู่ที่ ${t}`); document.body.classList.toggle('live', Live.can && S.sym !== 'csv');
 }
-const BELL = { in: 'ถึงจุดเข้าแล้ว', tp1: 'ถึง TP1 แล้ว', tp2: 'ถึง TP2 จบแผน', sl: 'โดน SL จบแผน', ran: 'วิ่งไปเป้าโดยไม่ย่อมาให้เข้า', miss: 'ครบ 36 แท่งแล้วไม่ได้เข้า ยกเลิกแผน' };
+const BELL = { in: 'ถึงจุดเข้าแล้ว', tp1: 'ถึง TP1 แล้ว', tp2: 'ถึง TP2 จบแผน', sl: 'โดน SL จบแผน', ran: 'วิ่งไปเป้าโดยไม่ย่อมาให้เข้า', miss: `ครบ ${E.WAIT} แท่งแล้วไม่ได้เข้า ยกเลิกแผน` }, OVER = ['tp2', 'sl', 'ran', 'miss'];
 function watch() {                                             // แผนเปลี่ยนขั้นระหว่างดูสด: บอกครั้งเดียวต่อขั้น
   const t = track(); show.fade = t && (t.st === 'miss' || t.st === 'ran') ? 'plan' : null;                     // แผนที่ยกเลิกแล้วจางลง
-  if (!t || !S.live) return; if (t.st === 'tp1' && !A.hit) A.hit = t.t1; if (['tp2', 'sl', 'ran', 'miss'].includes(t.st)) A.done = t;       // จบแล้วคือจบ ไม่เปลี่ยนผลย้อนหลัง
-  if (A.st && A.st !== t.st && BELL[t.st]) { const s = `${sym().name} ${t.st === 'sl' && t.t1 ? 'ถึง TP1 แล้วกลับมาโดน SL' : BELL[t.st]}`; toast(s); ring(s); } A.st = t.st;
+  if (!t || !S.live) return; if (t.st === 'tp1' && !A.hit) A.hit = t.t1; if (OVER.includes(t.st)) A.done = t;       // จบแล้วคือจบ ไม่เปลี่ยนผลย้อนหลัง
+  if (A.st && A.st !== t.st && BELL[t.st] && !(A.plan.now && t.st === 'in')) { const s = `${sym().name} ${t.st === 'sl' && t.t1 ? 'ถึง TP1 แล้วกลับมาโดน SL' : BELL[t.st]}`; toast(s); ring(s); } A.st = t.st;
+}
+// ดูสดอยู่แล้วยังไม่มีแผน หรือแผนเดิมจบไปแล้ว: แท่งปิดทีไรคิดใหม่เงียบๆ เจอแผนใหม่ค่อยบอก ไม่วาดทับกราฟที่กำลังดูอยู่
+function seek() {
+  if (!S.live || !A || A.kind !== 'ai' || !A.ready || A.plan && !A.done) return; const p = E.analyze(G.K, G.end).plan, was = A.next; A.next = p;
+  if (p && !(was && was.s === p.s)) { const s = `${sym().name} มีแผนใหม่ ${p.s > 0 ? 'LONG' : 'SHORT'}`; toast(s); ring(s); }
+  if (!p !== !was && shown() && S.view === 'plan' && !$('view').contains(document.activeElement)) view();
 }
 function ring(s) {
   if (!S.bell || !alarm) return; const c = alarm, t0 = c.currentTime;
@@ -212,8 +218,9 @@ const series = k => { const s = G.K.ser || (G.K.ser = {}); return s[k] || (s[k] 
 function feed() {
   const K = G.K, s = { atr: K.A, zones: e => E.zonesAt(K, e).slice(0, 8), profile: (f, g) => E.profile(G.D, f, g, clamp(Math.round(chart.ph / 7), 24, 70)) };
   for (const k in MAKE) if (S.ind[k]) s[k] = series(k);
+  if (S.ind.rsi) s.rsi = K.rsi;
   if (S.ind.time) s.time = (c, ch) => { if (!(A && A.kind === 'ai' && show.on)) Build.lines(c, ch, timeline(), tx); };      // AI วาดเส้นชุดนี้อยู่แล้วไม่ต้องวาดซ้ำ
-  chart.series = s; chart.ind = S.ind; chart.big = S.ind.big && DB[S.sym].big || [];
+  chart.series = s; chart.ind = S.ind; chart.panes(); chart.big = S.ind.big && DB[S.sym].big || [];
 }
 function draw() {
   const m = sym(), code = tied() ? line.src.code[S.sym] : m.code; feed(); chart.now = tip(); chart.left = S.live ? left : null;
@@ -285,13 +292,19 @@ function tap(p, pad) {                                         // แตะป�
 /* ---------- AI: วิเคราะห์ นับคลื่น ฉากทัศน์ เทียบอดีต ---------- */
 function drop() { A = null; show.clear(); chart.keep = []; closePop(); }
 function pickPlan(r, side) { return side ? (side > 0 ? r.long : r.short) : r.plan; }
+const chase = p => p.entry + p.s * 0.25 * p.risk;                // แผนตามแรง: ราคาวิ่งเลยตรงนี้ไปแล้วไม่ไล่ เพราะได้ต่อเสียเริ่มไม่คุ้ม
+// แท่งที่ยังไม่ปิด (q) ทำให้แผนใช้ไม่ได้แล้วหรือยัง: แผนรอย่อต้องยังไม่ถูกแตะ แผนตามแรงต้องยังไม่โดน SL ไม่ถึงเป้า และราคายังไม่วิ่งเลยไป
+function gone(p, q) {
+  const back = (p.s > 0 ? q.l : q.h), far = p.s > 0 ? q.h : q.l, by = (a, b) => (a - b) * p.s;
+  return p.now ? by(back, p.sl) <= 0 ? 'sl' : by(far, p.tp1) >= 0 || by(q.c, chase(p)) > 0 ? 'ran' : '' : by(back, p.entry) <= 0 ? 'hit' : by(far, p.tp2) >= 0 ? 'ran' : '';
+}
 function ai(o) {
   o = o || {}; const r = E.analyze(G.K, G.end, true), w = chart.pw > 620, q = tip();
-  if (q) {                                                     // แผนคิดจากแท่งที่ปิดแล้ว ถ้าแท่งที่ยังไม่ปิดแตะจุดเข้าหรือเป้าไปก่อนแล้ว ใช้แผนถัดไปที่ยังรออยู่
-    const L = r.plans.filter(p => p.s > 0 ? q.l > p.entry && q.h < p.tp2 : q.h < p.entry && q.l > p.tp2), was = r.plan, one = s => L.find(p => p.s === s) || null; r.long = one(1); r.short = one(-1); r.plan = L.length && L[0].score >= E.MIN_SCORE ? L[0] : null;
-    if (was && !r.plan) r.gone = { p: was, ran: was.s > 0 ? q.l > was.entry : q.h < was.entry };
+  if (q) {                                                     // แผนคิดจากแท่งที่ปิดแล้ว ถ้าแท่งที่ยังไม่ปิดทำให้ใช้ไม่ได้ไปแล้ว ใช้แผนถัดไปที่ยังใช้ได้
+    const L = r.plans.filter(p => !gone(p, q)), was = r.plan, one = s => L.find(p => p.s === s) || null; r.long = one(1); r.short = one(-1); r.plan = E.best(L);
+    if (was && !r.plan) r.gone = { p: was, how: gone(was, q) };
   }
-  const p = pickPlan(r, o.side); A = { kind: 'ai', r, plan: p, side: o.side || 0, end: G.end, t: G.D.t[G.end] + S.tf, said: new Set(), ready: !!o.quick }; A.time = timeline(); legend(null);
+  const p = pickPlan(r, o.side); A = { kind: 'ai', r, plan: p, side: o.side || 0, end: G.end, t: G.D.t[G.end] + S.tf, said: new Set(), ready: !!o.quick, mid: !!q }; A.time = timeline(); legend(null);
   const leg = r.leg ? G.end - r.leg.a.i + 6 : 0; shape(clamp(leg, w ? 120 : 70, w ? 200 : 112), w ? 205 : 112); look(o.quick ? 260 : 650);
   chart.keep = p ? [p.entry, p.sl, p.tp1, p.tp2] : [];
   const I = Build.analysis(chart, r, { plan: p, fut: V.fut, from: V.from, wide: w, tx, time: A.time, now: q }); A.pick = I.pick;
@@ -340,7 +353,7 @@ function after(o, v) { closePop(); if (!o.stay) S.view = v; if (o.open) S.open =
 /* ---------- ตามผลแผน: ใช้กติกาเดียวกับตอนทดสอบย้อนหลัง ---------- */
 function track() {
   const p = A && A.kind === 'ai' && A.plan, now = p && S.live && line && Live.bar ? shift(Live.bar, line.sym) : null; if (!p || (S.time <= A.t && !now)) return null; if (A.done) return A.done;
-  const b = small().D.t[0] <= A.t ? small() : base(), D = b.D, s = p.s, end = closed(D, b.step, S.time), stop = A.t + 36 * S.tf; let f = 0, t1 = 0, c = D.c[end];      // เดินทีละแท่งเล็กสุดที่มี เก็บเป็นเวลา
+  const b = small().D.t[0] <= A.t ? small() : base(), D = b.D, s = p.s, end = closed(D, b.step, S.time), stop = A.t + E.WAIT * S.tf; let f = p.now ? A.t : 0, t1 = 0, c = D.c[end];      // เดินทีละแท่งเล็กสุดที่มี เก็บเป็นเวลา · แผนตามแรงเข้าตั้งแต่แท่งปิด
   for (let i = E.from(D, A.t); i <= end + (now ? 1 : 0); i++) {
     const run = i > end, t = run ? now[0] : D.t[i], H = run ? now[2] : D.h[i], L = run ? now[3] : D.l[i], new_ = !f; if (run) c = now[4];
     if (new_) {
@@ -353,12 +366,13 @@ function track() {
     if (((s > 0 ? L : H) - p.sl) * s <= 0) return { st: 'sl', f, t1, x: t, p: p.sl };
     if (!new_) { const v = s > 0 ? H : L; if (!t1 && (v - p.tp1) * s >= 0) t1 = t; if ((v - p.tp2) * s >= 0) return { st: 'tp2', f, t1, x: t, p: p.tp2 }; }
   }
-  return !f ? { st: 'wait', left: Math.ceil((stop - S.time) / S.tf) } : { st: t1 ? 'tp1' : 'in', f, t1, r: (c - p.entry) * s / p.risk };
+  return !f ? { st: 'wait', left: Math.ceil((stop - S.time) / S.tf) } : { st: t1 ? 'tp1' : p.now && S.time < A.t + S.tf && (chase(p) - c) * s >= 0 ? 'now' : 'in', f, t1, s, lim: chase(p), r: (c - p.entry) * s / p.risk };      // now = แท่งแรกหลังสัญญาณ ราคายังไม่วิ่งหนี
 }
 const tight = p => (S.spread[S.sym] || 0) / p.risk;             // สเปรดกินกี่ส่วนของระยะ SL
 const shutGold = () => S.live && S.sym === 'xau' && E.shut(Live.now());
 const FATE = {
-  wait: t => `รอราคามาถึงจุดเข้า (อีก ${t.left} แท่งยกเลิก)`, ran: () => 'ราคาวิ่งไปเป้าโดยไม่ย่อมาให้เข้า', miss: () => 'ครบ 36 แท่งแล้วไม่ได้เข้า ยกเลิก',
+  wait: t => `รอราคามาถึงจุดเข้า (อีก ${t.left} แท่งยกเลิก)`, ran: () => 'ราคาวิ่งไปเป้าโดยไม่ย่อมาให้เข้า', miss: () => `ครบ ${E.WAIT} แท่งแล้วไม่ได้เข้า ยกเลิก`,
+  now: t => `ยังเข้าได้ถึงราคา ${tx(t.lim)}`,
   in: t => `เข้าแล้ว ตอนนี้ ${t.r < 0 ? '−' : '+'}${Math.abs(t.r).toFixed(1)}R`, tp1: t => `ถึง TP1 แล้ว ตอนนี้ ${t.r < 0 ? '−' : '+'}${Math.abs(t.r).toFixed(1)}R`,
   tp2: () => 'ถึง TP2 แล้ว จบแผน', sl: t => t.t1 ? 'ถึง TP1 ก่อน แล้วกลับมาโดน SL' : 'โดน SL จบแผน'
 };
@@ -383,8 +397,10 @@ function card() {
     const p = A.plan, t = track(), T = A.r.trend.dir, dir = T < 0 ? 'เทรนด์ขาลง' : T > 0 ? 'เทรนด์ขาขึ้น' : 'ไม่มีเทรนด์ชัด';
     if (!A.ready && !show.busy) A.ready = true;
     if (!A.ready) return A.now ? set(face(A.now, 36), TEAM[A.now].name, A.text[A.now]) : set(face('swing', 36), `กำลังส่อง${sym().name} ${tfName(S.tf, 1)}`, S.tf < DAY && S.time === CLIP && S.sym === 'xau' ? 'จังหวะเดียวกับในคลิป 25 ธ.ค. 01:40 น.' : S.tf >= DAY ? `จากแท่ง${S.tf === WEEK ? 'สัปดาห์' : 'วัน'}ที่ปิดล่าสุด เริ่ม ${when(A.t - S.tf, 1)}` : 'จากแท่งที่ปิดล่าสุด ' + when(A.t) + ' น.');
-    if (!p) return set(badge('รอ'), A.r.gone ? 'แผนล่าสุดถูกแตะไปแล้ว' : 'ยังไม่มีจุดเข้าที่ผ่านเกณฑ์', A.r.gone ? 'รอแท่งนี้ปิดแล้ววิเคราะห์ใหม่' : dir);
-    return set(badge(p.s > 0 ? 'LONG' : 'SHORT', p.s > 0 ? 'L' : 'S'), `เข้า ${tx(p.entry)} · SL ${tx(p.sl)}`, tight(p) >= 0.5 && (!t || t.st === 'wait') ? 'SL แคบเกินไปเมื่อเทียบกับสเปรด ใช้จริงไม่ได้' : t ? FATE[t.st](t) : `ได้ต่อเสีย 1:${p.rr.toFixed(1)} · ${dir}${T && T !== p.s ? ' (สวนเทรนด์)' : ''}`);
+    const side = p => badge(p.s > 0 ? 'LONG' : 'SHORT', p.s > 0 ? 'L' : 'S'), b = A.r.plans.find(p => !p.now), next = A.next, open = !t || t.st === 'wait' || t.st === 'now';
+    if (next) return set(side(next), `มีแผนใหม่ เข้า ${tx(next.entry)}`, 'แตะเพื่อให้ทีม AI วิเคราะห์ใหม่');
+    if (!p) return set(badge('รอ'), !A.r.gone ? 'ยังไม่มีจุดเข้าที่ผ่านเกณฑ์' : 'แผนล่าสุด' + { ran: 'ราคาวิ่งไปแล้ว', hit: 'ถูกแตะไปแล้ว', sl: 'โดน SL ไปแล้ว' }[A.r.gone.how], A.r.gone ? 'รอแท่งนี้ปิดแล้ววิเคราะห์ใหม่' : b ? `ใกล้สุดคือ ${b.s > 0 ? 'LONG' : 'SHORT'} ผ่าน ${b.score} จาก 8 ข้อ ต้อง ${E.MIN_SCORE} ข้อ` : dir);
+    return set(side(p), `เข้า ${tx(p.entry)} · SL ${tx(p.sl)}`, tight(p) >= 0.5 && open ? 'SL แคบเกินไปเมื่อเทียบกับสเปรด ใช้จริงไม่ได้' : [t ? FATE[t.st](t) : p.now ? `ตามแรง RSI ${p.rsi.toFixed(0)}` : `${p.s > 0 ? 'รอย่อ' : 'รอเด้ง'} ผ่าน ${p.score} จาก 8 ข้อ`, open && Panel.chance(p)].filter(Boolean).join(' · '));
   }
   if (A.kind === 'wave') return A.w ? set(badge('คลื่น ' + A.w.now), `ชุดขา${A.w.dir > 0 ? 'ขึ้น' : 'ลง'} อยู่คลื่น ${A.w.now}`, A.w.off ? `นับผิดแล้ว ราคาผ่าน ${tx(A.w.bad)}` : A.w.done ? `ถึงเป้าคลื่น ${A.w.now} แล้ว` : `ผิดทางถ้าผ่าน ${tx(A.w.bad)}`) : set(face('wave', 36), 'นับไม่ลงตัว', 'ช่วงนี้ไม่มีชุดคลื่นที่ผ่านกฎครบ');
   if (A.kind === 'fork') { const f = A.f.like; if (A.f.hit) return set(face('fork', 36), HIT[A.f.hit], 'กดเพื่อกางใหม่จากราคาล่าสุด'); if (!f.n) return set(face('fork', 36), 'กางด่านบนกับด่านล่างแล้ว', 'แท่งย้อนหลังไม่พอจะบอกว่าไปทางไหนบ่อยกว่า'); const few = f.n < 20, v = x => few ? Math.round(x * f.n) : Math.round(x * 100) + '%'; return set(face('fork', 36), `ขึ้น ${v(f.up)} · ลง ${v(f.dn)} · แกว่ง ${v(f.flat)}` + (few ? ' ครั้ง' : ''), `จากอดีตที่คล้ายกัน ${f.n} ครั้ง` + (few ? ' น้อยเกินจะเชื่อได้' : '')); }
@@ -419,7 +435,7 @@ function goto(time, o) {
   draw();
   if (o.step && chart.fit) { const [f, z] = chart.fit, d = G.end + (A && A.kind === 'ai' ? 3 : 6) - z; if (d > 0) { V.from += d; V.to += d; chart.frame(f + d, z + d); } else if (G.end < f + 20) { plain(); look(); } }
   else if (!o.step) { plain(); look(o.ms); }
-  watch(); if (judge() && A.kind === S.view) view(); card(); if (A) { if (A.kind === 'ai' && shown() && S.view === 'plan') Panel.fate(); } else if (['plan', 'wave', 'fork', 'twin'].includes(S.view)) view();
+  watch(); if (o.step) seek(); if (judge() && A.kind === S.view) view(); card(); if (A) { if (A.kind === 'ai' && shown() && S.view === 'plan') Panel.fate(); } else if (['plan', 'wave', 'fork', 'twin'].includes(S.view)) view();
   layout();
 }
 // สุ่มเวลาปิดแท่งสักเวลา โดยเหลือแท่งข้างหน้าไว้ room แท่ง (ข้อมูลสั้นเหลือไว้หนึ่งในสาม)
@@ -456,7 +472,7 @@ function menus() {
   $('tf').replaceChildren(...steps().map(k => el('button', { 'data-k': k, 'aria-label': tfName(k, 1), onclick: () => k !== goal().tf && pick(goal().sym, k) }, tfName(k)))); layout();
 }
 async function toggle(k, on) {
-  on = on == null ? !S.ind[k] : on; if (on) S.ind[k] = true; else delete S.ind[k]; layout(); save();
+  on = on == null ? !S.ind[k] : on; if (on) S.ind[k] = true; else delete S.ind[k]; closePop(); layout(); save();
   if (on && k === 'big') { try { await need('big'); } catch (e) { toast('โหลดไม้ใหญ่ไม่สำเร็จ'); delete S.ind.big; layout(); return; } if (S.live) toast('จะขึ้นเมื่อมีออเดอร์ใหญ่เข้ามา'); else if (S.time - 3600 < (DB[S.sym].big[0] || { t: 0 }).t) toast('ไม้ใหญ่มีข้อมูลตั้งแต่ ' + when(DB[S.sym].big[0].t, 1)); }
   if (k === 'big') Live.trades(!!S.ind.big); if (on) chart.wipe[k] = performance.now(); draw(); if (S.view === 'ind') view();
 }
@@ -471,7 +487,7 @@ function wire() {
   $('wave').onclick = () => { stop(); if (A && A.kind === 'wave') wipe(); else wave(); }; $('wipe').onclick = wipe;
   $('big').onclick = () => toggle('big'); $('ind').onclick = () => S.view === 'ind' && shown() ? (desk() ? open('plan') : shut()) : open('ind'); $('lab').onclick = () => open('lab'); $('keys').onclick = () => { if (S.view === 'keys' && shown()) return open(from); from = S.view; open('keys'); };
   $('back').onclick = () => open(['lab', 'ind', 'wave'].includes(S.view) ? 'plan' : 'lab'); $('close').onclick = shut; $('dock').onclick = dock;
-  $('card').onclick = () => { if (show.busy) show.finish(); else if (!A) ai(); else open({ ai: 'plan' }[A.kind] || A.kind); };
+  $('card').onclick = () => { if (show.busy) show.finish(); else if (!A || A.next) ai(); else open({ ai: 'plan' }[A.kind] || A.kind); };
   $('when').onclick = () => { S.bar = !S.bar; if (!S.bar) stop(); layout(); draw(); }; $('stop').onclick = () => { stop(); S.bar = false; layout(); };
   $('go').onclick = play; $('next').onclick = () => { stop(); show.finish(); step(1); }; $('prev').onclick = () => { stop(); step(-1); }; $('last').onclick = goLive;
   $('rand').onclick = () => { stop(); goto(dice(60), { ms: 300 }); };
@@ -491,6 +507,7 @@ function wire() {
     if (k === 'Escape' && pop) { closePop(); return e.preventDefault(); }
     if (k === 'Space' || k === 'Enter') { if (k === 'Enter' || (t.closest && t.closest('button,summary'))) return; play(); }
     else if (KEY[k]) { if (e.repeat || $(KEY[k]).hidden) return; $(KEY[k]).click(); }
+    else if (k === 'KeyM') { if (!e.repeat) toggle('rsi'); }
     else if (k === 'KeyS') { const L = Object.keys(SYM), n = L[(L.indexOf(goal().sym) + 1) % L.length]; if (!e.repeat) pick(n, goal().tf); }
     else if (/^(Digit|Numpad)[1-9]$/.test(k)) { const n = steps()[k.slice(-1) - 1]; if (n && n !== goal().tf) pick(goal().sym, n); }
     else if (k === 'ArrowLeft' || k === 'ArrowRight') { const d = k === 'ArrowLeft' ? -1 : 1; if (S.bar) { stop(); if (d > 0) show.finish(); step(d); } else { chart.l += d * chart.pw / chart.bw * 0.1; chart.fit = null; chart.bound(); chart.scale(false); chart.redraw(); } }
@@ -505,7 +522,7 @@ function wire() {
 function logo(id, s) { const g = $(id).getContext('2d'); critter(g, 'swing', s * 0.54, s * 0.55, s * 0.6, 999, 1); }
 
 async function start(d) {
-  try { const p = JSON.parse(localStorage.getItem('songgraph') || '{}'); for (const k of ['tf', 'sym', 'ind', 'spread', 'lot', 'off', 'wide', 'cut']) if (p[k] != null) S[k] = typeof p[k] === 'object' ? Object.assign(S[k], p[k]) : p[k]; } catch (e) { /* ใช้ค่าเริ่มต้น */ }
+  try { const p = JSON.parse(localStorage.getItem('songgraph') || '{}'); if (p.v > 1) S.ind = {}; for (const k of ['tf', 'sym', 'ind', 'spread', 'lot', 'off', 'wide', 'cut']) if (p[k] != null) S[k] = typeof p[k] === 'object' ? Object.assign(S[k], p[k]) : p[k]; } catch (e) { /* ใช้ค่าเริ่มต้น */ }
   if (d && d.S) Object.assign(S, d.S, d.S.sym === 'csv' ? { sym: 'xau', tf: 300 } : {}); if (!SYM[S.sym]) S.sym = 'xau'; delete S.ind.quiz; S.live = S.bell = false; if (!Live.can) S.off = {}; Live.trades(!!S.ind.big);
   logo('logo', 102); logo('loadpic', 288);
   chart = new window.Chart($('stage'), $('base'), $('over')); chart.setGaps(50, 16); show = new window.Show(chart); chart.painters.push(marks);
@@ -517,7 +534,7 @@ async function start(d) {
   const kind = d && d.kind, first = () => { if (!A) (RUN[kind] || ai)({ stay: !!kind, quick: !!kind }); };
   if (Live.can) { const p = goLive(); await Promise.race([p, sleep(5000)]); first(); p.then(first); } else { await sleep(document.hidden ? 0 : 350); first(); } Panel.findClaude();
 }
-window.App = { S, DB, SYM, TEAM, E, get G() { return G; }, get A() { return A; }, get V() { return V; }, sym, px, tx, when, el, face, icon, toast, save, kb, tfName, base, range, study, short, year, series, ai, wave, fork, twin, quiz, drop, track, timeline, above, held, barAt, FATE, HIT, dice, goto, step, play, stop, get playing() { return !!timer; }, pick, toggle, addCsv, open, view, card, layout, desk, docked, look, plain, draw, goLive, bell, match, off: () => off(S.sym, base().src), get line() { return line; }, $ };
+window.App = { S, DB, SYM, TEAM, E, get G() { return G; }, get A() { return A; }, get V() { return V; }, sym, px, tx, when, el, face, icon, toast, save, kb, tfName, base, range, study, short, year, series, ai, wave, fork, twin, quiz, drop, track, timeline, above, held, barAt, FATE, HIT, chase, dice, goto, step, play, stop, get playing() { return !!timer; }, pick, toggle, addCsv, open, view, card, layout, desk, docked, look, plain, draw, goLive, bell, match, off: () => off(S.sym, base().src), get line() { return line; }, $ };
 const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({ S: Object.assign({}, S), kind: A && A.kind }));
 if (hot && hot.ready) hot.ready(start); else start(hot && hot.data || {});
 })();

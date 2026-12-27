@@ -7,7 +7,7 @@
 const COL = {
   bg: '#07090a', grid: 'rgba(255,255,255,.035)', axis: '#8d9a98', ink: '#e9efec', line: '#1c2325',
   up: '#26c08d', down: '#f2404f', upInk: '#5fe3b3', downInk: '#ff7480', ivory: '#f4ead2',
-  sky: '#74c7ff', gold: '#e8c66a', violet: '#ab9bff', aqua: '#63e0d6'
+  sky: '#74c7ff', gold: '#e8c66a', violet: '#ab9bff', aqua: '#63e0d6', rsi: '#e6a3f5'
 };
 const FONT = '"IBM Plex Sans Thai", "Noto Sans Thai", system-ui, sans-serif';
 const TAU = Math.PI * 2;
@@ -52,12 +52,13 @@ class Chart {
     for (const c of [this.base, this.over]) { c.width = Math.round(R.width * d / u); c.height = Math.round(R.height * d / u); }
     this.AX = this.W < 560 ? 54 : 62;
     const was = this.pw;
-    this.pw = this.W - this.AX; this.ph = this.H - this.AY;
-    this.y0 = this.top; this.y1 = this.ph - this.gap;
+    this.pw = this.W - this.AX; this.y0 = this.top; this.panes();
     if (this.D && was && this.fit) this.frame(...this.fit, 0); else if (this.D && was) this.l = oldR - this.pw / this.bw;
     this.scale(true); this.redraw(); if (this.onSize) this.onSize();
   }
   setGaps(top, bottom) { this.top = top; this.gap = bottom; this.y0 = top; this.y1 = this.ph - bottom; this.scale(true); this.redraw(); }
+  // แบ่งความสูง: foot = เส้นแกนเวลา, ph = ขอบล่างของช่องราคา ที่เหลือข้างล่างเป็นช่อง RSI (เมื่อเปิดไว้)
+  panes() { this.foot = this.H - this.AY; this.ph = this.foot - (this.ind.rsi ? Math.round(clamp(this.foot * 0.21, 44, 136)) : 0); this.y1 = this.ph - this.gap; }
 
   /* ---------- มุมมอง ---------- */
   frame(from, to, ms) {
@@ -121,6 +122,7 @@ class Chart {
     const q = this.now || { o: D.o[this.end], c: D.c[this.end] }, y = Math.round(this.Y(q.c)) + 0.5;
     c.strokeStyle = 'rgba(233,239,236,.28)'; c.lineWidth = 1; c.setLineDash([1, 3]); c.beginPath(); c.moveTo(0, y); c.lineTo(pw, y); c.stroke(); c.setLineDash([]);
     c.restore();
+    if (this.ph < this.foot) this.rsi(c, a, z, t);
     this.tag(c, q.c, q.c >= q.o ? '#168a62' : '#cf2f42', '#fff');
     if (this.now && this.left) this.tag(c, null, '#232c2f', COL.ink, this.left(), clamp(this.Y(q.c), 9, ph - 9) + (this.Y(q.c) > ph - 30 ? -19 : 19));
   }
@@ -140,7 +142,7 @@ class Chart {
     return full ? dm + ' ' + hm : hm === '00:00' ? dm : hm;
   }
   axes(c) {
-    const { pw, ph, W } = this, span = this.hi - this.lo, h = this.y1 - this.y0;
+    const { pw, ph, foot, W } = this, span = this.hi - this.lo, h = this.y1 - this.y0;
     let st = Math.pow(10, Math.floor(Math.log10(span / Math.max(2, h / 52))));
     for (const m of [1, 2, 2.5, 5, 10]) if (span / (st * m) <= h / 46) { st *= m; break; }
     const dec = st >= 1 && st % 1 === 0 ? 0 : st >= 0.1 ? 1 : 2;
@@ -159,14 +161,14 @@ class Chart {
       if (prev !== null && k !== prev) {
         const x = this.X(i), d = new Date(t * 1000), jan = step >= 2592000 && Math.floor(mon(t) / 12) !== Math.floor(mon(this.time(i - 1) + tz) / 12), date = step >= 86400 || t % 86400 < S, day = step >= 2592000 ? jan : step >= 86400 ? d.getUTCMonth() !== new Date((this.time(i - 1) + tz) * 1000).getUTCMonth() : date;      // date = ป้ายเป็นวันที่, day = ตัวหนา
         if (x > 18 && x < pw - 14 && x - lastX > 40) {
-          c.strokeStyle = COL.grid; c.beginPath(); c.moveTo(Math.round(x) + 0.5, 0); c.lineTo(Math.round(x) + 0.5, ph); c.stroke();
+          c.strokeStyle = COL.grid; c.beginPath(); c.moveTo(Math.round(x) + 0.5, 0); c.lineTo(Math.round(x) + 0.5, foot); c.stroke();
           c.font = `${day ? 600 : 500} 11.5px ${FONT}`; c.fillStyle = day ? COL.ink : COL.axis;
-          c.fillText(step >= 2592000 ? jan || step >= 31536000 ? d.getUTCFullYear() : MON[d.getUTCMonth()] : date ? d.getUTCDate() + ' ' + MON[d.getUTCMonth()] : this.stamp(this.time(i)), x, ph + 14); lastX = x;
+          c.fillText(step >= 2592000 ? jan || step >= 31536000 ? d.getUTCFullYear() : MON[d.getUTCMonth()] : date ? d.getUTCDate() + ' ' + MON[d.getUTCMonth()] : this.stamp(this.time(i)), x, foot + 14); lastX = x;
         }
       }
       prev = k;
     }
-    c.strokeStyle = COL.line; c.beginPath(); c.moveTo(0, ph + 0.5); c.lineTo(W, ph + 0.5); c.moveTo(pw + 0.5, 0); c.lineTo(pw + 0.5, ph); c.stroke();
+    c.strokeStyle = COL.line; c.beginPath(); for (const y of new Set([ph, foot])) { c.moveTo(0, y + 0.5); c.lineTo(W, y + 0.5); } c.moveTo(pw + 0.5, 0); c.lineTo(pw + 0.5, foot); c.stroke();
   }
   tag(c, p, bg, fg, text, at) {
     const y = at == null ? clamp(this.Y(p), 9, this.ph - 9) : at;
@@ -206,10 +208,35 @@ class Chart {
     c.beginPath(); const st = Math.max(1, Math.floor(1 / this.bw)), k = off || 0;
     for (let i = a, f = 1; i <= z; i += st) { const x = this.X(i), y = this.Y(typeof k === 'function' ? arr[i] + k(i) : arr[i] + k); if (f) { c.moveTo(x, y); f = 0; } else c.lineTo(x, y); }
   }
+  /* ---------- ช่อง RSI ----------
+   * เส้นประ 70 กับ 30 คือเกณฑ์ที่ใช้กันทั่วไป ส่วนที่ระบายสีคือ 75 ขึ้นไปหรือ 25 ลงมา ซึ่งเป็นเกณฑ์ตามแรงของ AI
+   * แท่งที่ปิดแล้วใช้ค่าจาก Engine.prepare แท่งที่ยังไม่ปิดคิดต่อจากราคาล่าสุด */
+  R(v) { const m = this.ph < this.foot - 70 ? 7 : 5; return this.ph + m + (this.rTop - v) / (this.rTop - this.rLow) * (this.foot - this.ph - m * 2); }
+  rsiAt(i) { const R = this.series.rsi, q = this.now; return !R || i < 0 ? NaN : i <= this.end ? R.v[i] : q && i === q.i ? window.Engine.rsiNext(R, this.end, q.c - this.D.c[this.end]) : NaN; }
+  rsi(c, a, z, t) {
+    const S = this.series.rsi, { ph, foot, pw } = this; if (!S) return; const { top, low, len } = window.Engine.RSI, V = [], step = Math.max(1, Math.floor(1 / this.bw)), end = this.last;
+    let hi = 80, lo = 20; for (let i = Math.max(a, len); i <= Math.min(z + 1, end); i++) { const v = this.rsiAt(i); if (v > hi) hi = v; if (v < lo) lo = v; } this.rTop = Math.min(100, hi > 80 ? hi + 3 : 80); this.rLow = Math.max(0, lo < 20 ? lo - 3 : 20);
+    for (let i = Math.max(a, len); i <= Math.min(z + 1, end); i += step) {      // ซูมออกมากๆ หลายแท่งอยู่พิกเซลเดียวกัน เก็บทั้งค่าสูงสุดและต่ำสุด จะได้ไม่พลาดจุดสุดขั้ว
+      if (step < 2) { V.push([this.X(i), this.R(this.rsiAt(i))]); continue; } let u = -1, d = 101; for (let j = i; j < i + step && j <= end; j++) { const v = this.rsiAt(j); if (v > u) u = v; if (v < d) d = v; } if (u >= 0) V.push([this.X(i), this.R(u)], [this.X(i), this.R(d)]);
+    }
+    const lines = foot - ph < 62 ? [70, 30] : [70, 50, 30], line = () => { c.beginPath(); V.forEach(p => c.lineTo(p[0], p[1])); };
+    c.save(); c.beginPath(); c.rect(0, ph + 1, pw, foot - ph - 1); c.clip(); c.lineWidth = 1;
+    for (const v of lines) { const y = Math.round(this.R(v)) + 0.5; c.strokeStyle = v === 50 ? 'rgba(255,255,255,.07)' : 'rgba(255,255,255,.2)'; c.setLineDash(v === 50 ? [] : [4, 4]); c.beginPath(); c.moveTo(0, y); c.lineTo(pw, y); c.stroke(); } c.setLineDash([]);
+    this.reveal(c, 'rsi', t, () => {
+      c.lineJoin = 'round'; line(); c.strokeStyle = COL.rsi; c.lineWidth = 1.6; c.stroke();
+      if (V.length > 1) for (const [v, rgb, y0, h] of [[top, '38,192,141', ph, this.R(top) - ph], [low, '242,64,79', this.R(low), foot - this.R(low)]]) {
+        c.save(); c.beginPath(); c.rect(0, y0, pw, h); c.clip(); line(); c.lineTo(V[V.length - 1][0], this.R(v)); c.lineTo(V[0][0], this.R(v)); c.fillStyle = `rgba(${rgb},.38)`; c.fill(); line(); c.strokeStyle = `rgb(${rgb})`; c.lineWidth = 2; c.stroke(); c.restore();
+      }
+    });
+    const v = this.rsiAt(end), x = this.X(end); if (!isNaN(v) && x < pw) { c.fillStyle = '#fff'; c.beginPath(); c.arc(x, this.R(v), 2.2, 0, TAU); c.fill(); } c.restore();
+    c.font = `500 11.5px ${FONT}`; c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillStyle = COL.axis; const at = isNaN(v) ? -99 : clamp(this.R(v), ph + 9, foot - 9); for (const q of lines) if (Math.abs(this.R(q) - at) > 15) c.fillText(q, pw + 7, this.R(q));
+    if (!isNaN(v)) this.tag(c, null, COL.rsi, '#1d0f22', v.toFixed(1), at);
+    this.spot(c, 6, ph + 4, this.pill(c, 6, ph + 13, `RSI ${len}`, { fg: COL.rsi, bg: 'rgba(7,9,10,.72)', align: 'left' }), 19, [['RSI', { live: end > this.end }]]);
+  }
   // เผยจากซ้ายไปขวาตอนเพิ่งเปิดอินดิเคเตอร์
   reveal(c, id, t, fn) {
     c.save();
-    if (this.wipe[id]) { const k = ease(clamp((t - this.wipe[id]) / 600, 0, 1)); c.beginPath(); c.rect(0, 0, this.pw * k, this.ph); c.clip(); }
+    if (this.wipe[id]) { const k = ease(clamp((t - this.wipe[id]) / 600, 0, 1)); c.beginPath(); c.rect(0, 0, this.pw * k, this.foot); c.clip(); }
     fn(); c.restore();
   }
 
@@ -306,12 +333,13 @@ class Chart {
     return more;
   }
   drawCross(c) {
-    const { x, y } = this.cross, i = clamp(Math.round(this.I(x)), 0, this.end + 400), X = Math.round(this.X(i)) + 0.5;
-    if (y > this.ph || x > this.pw) return;
-    c.strokeStyle = 'rgba(244,234,210,.5)'; c.lineWidth = 1; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(X, 0); c.lineTo(X, this.ph); c.moveTo(0, Math.round(y) + 0.5); c.lineTo(this.pw, Math.round(y) + 0.5); c.stroke(); c.setLineDash([]);
-    this.tag(c, this.P(y), COL.ivory, '#14110a');
+    const { x, y } = this.cross, i = clamp(Math.round(this.I(x)), 0, this.end + 400), X = Math.round(this.X(i)) + 0.5, on = y <= this.ph, v = this.ph < this.foot ? this.rsiAt(i) : NaN;
+    if (y > this.foot || x > this.pw) return;
+    c.strokeStyle = 'rgba(244,234,210,.5)'; c.lineWidth = 1; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(X, 0); c.lineTo(X, this.foot); if (on) { c.moveTo(0, Math.round(y) + 0.5); c.lineTo(this.pw, Math.round(y) + 0.5); } c.stroke(); c.setLineDash([]);
+    if (on) this.tag(c, this.P(y), COL.ivory, '#14110a');
+    if (!isNaN(v)) { const q = this.R(v); c.fillStyle = COL.ivory; c.beginPath(); c.arc(X, q, 3, 0, TAU); c.fill(); this.tag(c, null, COL.ivory, '#14110a', v.toFixed(1), clamp(q, this.ph + 9, this.foot - 9)); }
     const s = this.stamp(this.time(i), true); c.font = `600 11.5px ${FONT}`; const w = c.measureText(s).width + 14, bx = clamp(X - w / 2, 0, this.pw - w);
-    c.fillStyle = COL.ivory; rr(c, bx, this.ph + 4, w, 19, 3); c.fill(); c.fillStyle = '#14110a'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(s, bx + w / 2, this.ph + 14);
+    c.fillStyle = COL.ivory; rr(c, bx, this.foot + 4, w, 19, 3); c.fill(); c.fillStyle = '#14110a'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(s, bx + w / 2, this.foot + 14);
   }
   // ป้ายแคปซูล: คืนความกว้าง
   pill(c, x, y, text, o) {
@@ -347,13 +375,13 @@ class Chart {
     const grab = () => { if (this.onGrab) this.onGrab(); };                // ผู้ใช้เริ่มขยับกราฟหรือเล็งแท่ง
     el.style.touchAction = 'none';
     el.addEventListener('pointerdown', e => {
-      el.setPointerCapture(e.pointerId); const p = at(e); this.ptr.set(e.pointerId, p); this.vel = 0; this.tween = null; moved = 0; axis = p.x > this.pw; lastT = performance.now();
+      el.setPointerCapture(e.pointerId); const p = at(e); this.ptr.set(e.pointerId, p); this.vel = 0; this.tween = null; moved = 0; axis = p.x > this.pw && p.y < this.ph; lastT = performance.now();
       if (this.ptr.size === 2) { const [a, b] = [...this.ptr.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); clearTimeout(hold); this.cross = null; }
       else if (e.pointerType !== 'mouse' && !axis) hold = setTimeout(() => { if (moved < 6 && this.ptr.size === 1) { this.cross = { x: p.x, y: p.y - 46 }; this.hold = true; grab(); this.hover(); this.kick(); } }, 330);
     });
     el.addEventListener('pointermove', e => {
       const p = at(e), q = this.ptr.get(e.pointerId);
-      if (!q) { if (e.pointerType === 'mouse') { this.cross = p; this.hover(); el.style.cursor = p.x > this.pw ? 'ns-resize' : this.find(p, 4) ? 'pointer' : 'crosshair'; this.kick(); } return; }
+      if (!q) { if (e.pointerType === 'mouse') { this.cross = p; this.hover(); el.style.cursor = p.x > this.pw ? p.y < this.ph ? 'ns-resize' : 'default' : this.find(p, 4) ? 'pointer' : 'crosshair'; this.kick(); } return; }
       const dx = p.x - q.x, dy = p.y - q.y; moved += Math.abs(dx) + Math.abs(dy);
       if (this.ptr.size === 2) {
         grab(); this.ptr.set(e.pointerId, p); const [a, b] = [...this.ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y), m = (a.x + b.x) / 2;

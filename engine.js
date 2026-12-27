@@ -47,6 +47,21 @@ E.sma = function (src, len) {
   }
   return r;
 };
+/* RSI ของ Wilder: ค่าเฉลี่ยแรกคือค่าเฉลี่ยธรรมดาของ len แท่ง จากนั้น (เดิม × (len − 1) + ใหม่) ÷ len
+ * v = ค่า RSI (NaN จนกว่าแท่งจะครบ), g กับ l = ค่าเฉลี่ยขาขึ้นกับขาลง ไว้คิดค่าของแท่งที่ยังไม่ปิด */
+const strength = (g, l) => l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l);
+E.rsi = function (src, len) {
+  const n = src.length, r = { len, v: F(n).fill(NaN), g: F(n), l: F(n) }; let g = 0, l = 0;
+  for (let i = 1; i < n; i++) {
+    const d = src[i] - src[i - 1], u = Math.max(d, 0), w = Math.max(-d, 0);
+    if (i <= len) { g += u / len; l += w / len; } else { g += (u - g) / len; l += (w - l) / len; }
+    r.g[i] = g; r.l[i] = l; if (i >= len) r.v[i] = strength(g, l);
+  }
+  return r;
+};
+// ถ้าแท่งหน้าปิดห่างจากแท่ง i ไป d ค่า RSI จะเป็นเท่าไร · และกลับกัน: ต้องปิดห่างไปเท่าไร RSI จึงจะเป็น v พอดี
+E.rsiNext = (R, i, d) => strength((R.g[i] * (R.len - 1) + Math.max(d, 0)) / R.len, (R.l[i] * (R.len - 1) + Math.max(-d, 0)) / R.len);
+E.rsiMove = (R, i, v) => { const k = R.len - 1, q = v / (100 - v), u = k * (q * R.l[i] - R.g[i]); return u >= 0 ? u : k * (R.l[i] - R.g[i] / q); };
 E.atr = function (D, len) {
   const r = F(D.n); let a = D.h[0] - D.l[0];
   r[0] = a;
@@ -98,11 +113,26 @@ E.known = function (list, end) {
 };
 
 /* ---------- เตรียมข้อมูลครั้งเดียวต่อชุดราคา ---------- */
+E.RSI = { len: 14, top: 75, low: 25, warm: 50, back: 50 };        // top low = แรงสุดขั้วที่ใช้ตามแรง, warm = จำนวนแท่งก่อนที่ค่าจะนิ่งพอให้เชื่อ, back = นับว่า "เพิ่งสุดขั้ว" กี่แท่ง
+const stepOf = D => { const m = new Map(); let best = 0, n = 0; for (let i = 1; i < D.n && i < 500; i++) { const d = D.t[i] - D.t[i - 1], k = (m.get(d) || 0) + 1; m.set(d, k); if (k > n) { n = k; best = d; } } return best; };      // ขนาดแท่ง = ระยะห่างที่เจอบ่อยสุด (ไฟล์ของผู้ใช้มีช่วงตลาดปิด)
+// RSI ของกรอบเวลาที่ใหญ่กว่า รวมจากแท่งของกราฟนี้เอง ค่าที่แท่ง i มาจากแท่งใหญ่ที่ปิดไปแล้วเท่านั้น
+const UPPER = [[3600, [3600, 14400]], [14400, [14400, 86400]], [86400, [86400]], [604800, [604800]]];
+function upper(D, step) {
+  return (UPPER.find(x => step < x[0]) || [0, []])[1].map(sec => {
+    const X = E.resample(D, sec), r = E.rsi(X.c, E.RSI.len).v, v = F(D.n).fill(NaN); let j = -1;
+    for (let i = 0; i < D.n; i++) { while (j + 1 < X.n && X.t[j + 1] + sec <= D.t[i] + step) j++; if (j >= 20) v[i] = r[j]; }
+    return { sec, v };
+  });
+}
 E.prepare = function (D, opt) {
   const o = Object.assign({ minor: 2.4, major: 5 }, opt);
   const raw = E.atr(D, 14), slow = E.sma(raw, 240), n = D.n, A = F(n);
   for (let i = 0; i < n; i++) A[i] = Math.max(raw[i], 0.8 * slow[i]);   // ตลาดเงียบ (วันหยุด/ตีสาม) ไม่ทำให้เกณฑ์เล็กจนเป็นสัญญาณหลอก
-  const K = { D, A, opt: o, e20: E.ema(D.c, 20), e50: E.ema(D.c, 50), e200: E.ema(D.c, 200) };
+  const K = { D, A, opt: o, e20: E.ema(D.c, 20), e50: E.ema(D.c, 50), e200: E.ema(D.c, 200), rsi: E.rsi(D.c, E.RSI.len), step: stepOf(D) };
+  K.up = upper(D, K.step);
+  // แท่งล่าสุดที่ RSI สุดขั้ว ณ แต่ละแท่ง: hot = เลขแท่ง, side = ทิศ (0 = ยังไม่เคย)
+  K.hot = new Int32Array(n).fill(-1); K.side = new Int8Array(n);
+  for (let i = 0, k = -1, s = 0; i < n; i++) { const v = K.rsi.v[i]; if (v >= E.RSI.top) { k = i; s = 1; } else if (v <= E.RSI.low) { k = i; s = -1; } K.hot[i] = k; K.side[i] = s; }
 
   // สวิงย่อย: ใช้ติดป้าย HH/HL/LH/LL และหาสภาพคล่อง
   const sw = K.sw = E.zigzag(D, A, o.minor);
@@ -271,31 +301,28 @@ E.trendlineAt = function (K, end, dir, back) {
   return best;
 };
 
-/* ---------- แผนเทรด ---------- */
+/* ---------- แผนเทรด ----------
+ * ตามแรง (kind rsi): แท่งปิดที่ RSI ≥ 75 ซื้อตาม ≤ 25 ขายตาม เข้าทันที SL ห่าง 2 ATR มาก่อนแผนอื่นเสมอ
+ * รอย่อ (kind zone gap): ตั้งออเดอร์รอในโซนหรือ FVG ต้องผ่านอย่างน้อย 6 จาก 8 ข้อข้างล่าง
+ * เลือกกฎนี้จากราคาปี 2012–2023 แล้วสอบครั้งเดียวกับปี 2024–2026 ผลสอบอยู่ใน ODDS ของ panel.js แก้กฎแล้วต้องสอบใหม่
+ */
 E.REASONS = {
-  trend: 'ไปทางเดียวกับเทรนด์',
+  gap: 'จุดเข้าอยู่ใน FVG',
+  aged: 'FVG เปิดค้างมาแล้ว 6 แท่งขึ้นไป',
   stack: 'โซนกับ FVG ซ้อนกัน',
-  fib: 'อยู่ในช่วงย่อ 0.5–0.786 ของขาหลัก',
-  sweep: 'เพิ่งกวาดสภาพคล่องแล้วกลับตัว',
-  ema: 'อยู่ฝั่งเดียวกับ EMA200',
-  fresh: 'โซนยังไม่เคยถูกแตะ',
-  rr: 'เป้าไกลกว่าจุดตัดขาดทุน 3 เท่าขึ้นไป',
-  flow: 'แรงซื้อขายช่วงล่าสุดหนุน'
+  near: 'ราคาอยู่ห่างจุดเข้าไม่เกิน 1 ATR',
+  rsi: 'RSI เพิ่งสุดขั้วทางเดียวกัน (75/25 ใน 50 แท่ง)',
+  big: 'RSI กรอบเวลาใหญ่แรงทางเดียวกัน (70/30)',
+  calm: 'ราคาไม่ได้พุ่งสวนแผนอยู่',
+  fresh: 'โซนถูกแตะไม่ถึง 2 ครั้ง (FVG ผ่านเสมอ)'
 };
 E.planAt = function (K, end, ctx) {
-  const D = K.D, a = K.A[end], c = D.c[end];
-  const T = ctx.trend, liq = ctx.liq, leg = ctx.leg, out = [];
-  let flow = 0, vol = 0;
-  for (let j = Math.max(0, end - 11); j <= end; j++) { flow += 2 * D.b[j] - D.v[j]; vol += D.v[j]; }
-  flow = vol ? flow / vol : 0;
+  const D = K.D, a = K.A[end], c = D.c[end], liq = ctx.liq, out = [];
+  const hot = K.side[end], ago = end - K.hot[end], run = end < 12 ? NaN : (c - D.c[end - 12]) / (a * Math.sqrt(12));      // run = ราคาวิ่งไปแค่ไหนใน 12 แท่ง เทียบกับการเดินสุ่ม
+  if (hot && !ago && end >= E.RSI.warm) { const risk = 2 * a, at = k => c + hot * k * risk; out.push({ s: hot, kind: 'rsi', now: true, entry: c, sl: at(-1), tp1: at(2), tp2: at(3), tpk: '3R', risk, rr: 3, why: [], score: 0, dist: 0, rsi: K.rsi.v[end] }); }
   for (const s of [1, -1]) {
-    const areas = ctx.zones.filter(z => z.s === s).map(z => ({ kind: 'zone', src: z, top: z.top, bot: z.bot, fresh: z.tests === 0 }))
-      .concat(ctx.gaps.filter(g => g.s === s).map(g => ({ kind: 'gap', src: g, top: g.top, bot: g.bot, fresh: g.fresh, mid: (g.full[0] + g.full[1]) / 2 })));
-    let swept = false;
-    for (let k = E.known(K.sw, end) - 1; k >= 0 && K.sw[k].i > end - 220; k--) {
-      const p = K.sw[k];
-      if (p.s === -s && p.back <= end && p.back > end - 30 && (c - p.p) * s > 0) { swept = true; break; }
-    }
+    const areas = ctx.zones.filter(z => z.s === s).map(z => ({ kind: 'zone', src: z, top: z.top, bot: z.bot }))
+      .concat(ctx.gaps.filter(g => g.s === s).map(g => ({ kind: 'gap', src: g, top: g.top, bot: g.bot, mid: (g.full[0] + g.full[1]) / 2 })));
     for (const z of areas) {
       const entry = z.mid || (z.top + z.bot) / 2, dist = (c - entry) * s;      // FVG เข้าที่กึ่งกลางของช่องเต็ม (consequent encroachment)
       if (z.mid && (s > 0 ? z.top <= z.mid : z.bot >= z.mid)) continue;      // ราคาเคยเติมเลยกึ่งกลางไปแล้ว ช่องนี้ใช้เป็นจุดเข้าไม่ได้อีก
@@ -308,23 +335,17 @@ E.planAt = function (K, end, ctx) {
       let tp2 = NaN, tpk = '';
       for (const p of (s > 0 ? liq.bsl : liq.ssl)) if ((p.p - entry) * s >= 2.2 * risk && (p.p - c) * s >= 0.5 * a) { tp2 = p.p; tpk = s > 0 ? 'BSL' : 'SSL'; break; }
       if (!(Math.abs(tp2 - entry) <= 8 * risk)) { tp2 = entry + s * 3 * risk; tpk = '3R'; if ((tp2 - c) * s < 0.5 * a) continue; }      // เป้าที่ราคาผ่านไปแล้วหรือจ่อถึงอยู่ แผนจะตายทันที ไม่ต้องเสนอ
-      const why = [];
-      if (T.dir === s) why.push('trend');
-      if (areas.some(q => q.kind !== z.kind && q.bot <= z.top && q.top >= z.bot)) why.push('stack');
-      if (leg && leg.dir === s) { const r = (entry - leg.b.p) / (leg.a.p - leg.b.p); if (r >= 0.48 && r <= 0.8) why.push('fib'); }
-      if (swept) why.push('sweep');
-      if (end >= 199 && (c - K.e200[end]) * s > 0) why.push('ema');
-      if (z.fresh) why.push('fresh');
-      const rr = Math.abs(tp2 - entry) / risk;
-      if (rr >= 3) why.push('rr');
-      if (flow * s > 0.06) why.push('flow');
-      out.push({ s, kind: z.kind, area: z, entry, sl, tp1: entry + s * 2 * risk, tp2, tpk, risk, rr, why, score: why.length, dist: dist / a });
+      const gap = z.kind === 'gap', ok = {
+        gap, aged: gap && end - z.src.i >= 6, stack: areas.some(q => q.kind !== z.kind && q.bot <= z.top && q.top >= z.bot), near: dist / a <= 1,
+        rsi: hot === s && ago <= E.RSI.back, big: K.up.some(u => (u.v[end] - 50) * s >= 20), calm: run * s > -1 && !(hot === -s && ago <= 8), fresh: gap || z.src.tests < 2
+      }, why = Object.keys(E.REASONS).filter(k => ok[k]);
+      out.push({ s, kind: z.kind, area: z, entry, sl, tp1: entry + s * 2 * risk, tp2, tpk, risk, rr: Math.abs(tp2 - entry) / risk, why, score: why.length, dist: dist / a });
     }
   }
-  out.sort((x, y) => y.score - x.score || (y.s === T.dir) - (x.s === T.dir) || x.dist - y.dist);
-  return out;
+  return out.sort((x, y) => !!y.now - !!x.now || y.score - x.score || x.dist - y.dist);
 };
-E.MIN_SCORE = 4;
+E.MIN_SCORE = 6; E.WAIT = 36; E.HOLD = 288;                      // WAIT = ออเดอร์รอได้กี่แท่ง, HOLD = ถือได้ไม่เกินกี่แท่ง
+E.best = plans => plans.length && (plans[0].now || plans[0].score >= E.MIN_SCORE) ? plans[0] : null;
 
 E.analyze = function (K, end, full) {
   const D = K.D, r = { end, c: D.c[end], atr: K.A[end] };
@@ -333,25 +354,27 @@ E.analyze = function (K, end, full) {
   r.gaps = E.gapsAt(K, end);
   r.zones = E.zonesAt(K, end);
   r.leg = E.legAt(K, end);
-  const plans = r.plans = E.planAt(K, end, r); r.few = end < 199;      // few = แท่งยังไม่พอคิด EMA200
+  const plans = r.plans = E.planAt(K, end, r);
   r.long = plans.find(p => p.s > 0) || null;
   r.short = plans.find(p => p.s < 0) || null;
-  r.plan = plans.length && plans[0].score >= E.MIN_SCORE ? plans[0] : null;
+  r.plan = E.best(plans);
   if (full) {
     const d = r.trend.dir || (r.leg ? r.leg.dir : 0) || 1;
     r.line = E.trendlineAt(K, end, d) || E.trendlineAt(K, end, -d);
     r.swings = K.sw.slice(0, E.known(K.sw, end)).filter(p => p.i > end - 320);
     r.breaks = K.breaks.slice(0, E.known(K.breaks, end)).filter(b => b.i > end - 320);
+    const R = K.rsi, k = K.hot[end], to = v => D.c[end] + E.rsiMove(R, end, v);      // hot = RSI สุดขั้วครั้งล่าสุด, up down = แท่งหน้าต้องปิดที่ราคาไหน RSI จึงจะถึงเกณฑ์
+    r.rsi = isNaN(R.v[end]) ? null : { v: R.v[end], hot: k >= 0 ? { i: k, s: K.side[end], v: R.v[k] } : null, big: K.up.map(u => ({ sec: u.sec, v: u.v[end] })).filter(u => !isNaN(u.v)), up: to(E.RSI.top), down: to(E.RSI.low) };
   }
   return r;
 };
 
 /* ---------- ย้อนทดสอบ ---------- */
-// จำลองออเดอร์รอ 1 ไม้: คืนผลเป็นจำนวนเท่าของความเสี่ยง (R) หลังหักสเปรด
+// จำลอง 1 ไม้: คืนผลเป็นจำนวนเท่าของความเสี่ยง (R) หลังหักสเปรด · แผนตามแรงเข้าตั้งแต่เปิดแท่งถัดไป แผนรอย่อรอราคามาแตะ
 E.simulate = function (D, end, p, o) {
   const s = p.s, wait = o.wait, hold = o.hold, cost = o.cost / p.risk;
-  let i = end + 1, f = -1;
-  for (; i < D.n && i <= end + wait; i++) {
+  let i = end + 1, f = p.now && i < D.n ? i : -1;
+  for (; f < 0 && i < D.n && i <= end + wait; i++) {
     if (s > 0 ? D.l[i] <= p.entry : D.h[i] >= p.entry) { f = i; break; }
     if (s > 0 ? D.h[i] >= p.tp2 : D.l[i] <= p.tp2) return { fill: -1, exit: i, r: 0, res: 'ran' };  // วิ่งไปเป้าก่อนย่อมาหา
   }
@@ -360,7 +383,7 @@ E.simulate = function (D, end, p, o) {
   for (i = f; i < D.n && i <= f + hold; i++) {
     const adv = s > 0 ? D.l[i] : D.h[i], fav = s > 0 ? D.h[i] : D.l[i];
     if ((adv - p.sl) * s <= 0) return { fill: f, exit: i, r1: t1 >= 0 ? 2 - cost : -1 - cost, r2: -1 - cost, t1, mfe, res: 'sl' };  // แท่งเดียวโดนทั้งคู่ = นับว่าโดน SL ก่อน
-    if (i > f) {
+    if (i > f || p.now) {
       mfe = Math.max(mfe, (fav - p.entry) * s / p.risk);
       if (t1 < 0 && (fav - p.tp1) * s >= 0) t1 = i;
       if ((fav - p.tp2) * s >= 0) return { fill: f, exit: i, r1: 2 - cost, r2: p.rr - cost, t1, mfe, res: 'tp2' };
@@ -371,8 +394,9 @@ E.simulate = function (D, end, p, o) {
   return { fill: f, exit: i, r1: t1 >= 0 ? 2 - cost : m, r2: m, t1, mfe, res: 'time' };
 };
 
+E.start = n => Math.max(60, Math.min(300, n >> 2));             // แท่งแรกที่เริ่มนับ: รอค่าต่างๆ นิ่งก่อน ประวัติสั้น (เช่นกราฟสัปดาห์) เริ่มเร็วขึ้น
 E.backtest = function (K, o) {
-  o = Object.assign({ from: 300, to: K.D.n - 2, wait: 36, hold: 288, cost: 0, min: E.MIN_SCORE, pick: null, progress: null }, o);
+  o = Object.assign({ from: E.start(K.D.n), to: K.D.n - 2, wait: E.WAIT, hold: E.HOLD, cost: 0, pick: null, progress: null }, o);
   const D = K.D, out = [];
   let i = o.from, tick = 0;
   while (i < o.to) {
@@ -380,7 +404,7 @@ E.backtest = function (K, o) {
     if (!p) { i++; continue; }
     const x = E.simulate(D, i, p, o);
     if (x.fill < 0) { i = Math.max(i + 1, Math.min(x.exit, i + 6)); continue; }   // ไม่ถูกเติม → คิดแผนใหม่
-    out.push({ i, s: p.s, score: p.score, why: p.why, with: p.s === r.trend.dir, kind: p.kind, rr: p.rr, risk: p.risk, entry: p.entry, sl: p.sl, tp2: p.tp2, fill: x.fill, exit: x.exit, r1: x.r1, r2: x.r2, t1: x.t1, res: x.res });
+    out.push({ i, s: p.s, score: p.score, why: p.why, with: p.s === r.trend.dir, kind: p.kind, now: !!p.now, rr: p.rr, risk: p.risk, entry: p.entry, sl: p.sl, tp2: p.tp2, fill: x.fill, exit: x.exit, r1: x.r1, r2: x.r2, t1: x.t1, res: x.res });
     i = x.exit + 1;
     if (o.progress && (++tick & 15) === 0) o.progress((i - o.from) / (o.to - o.from));
   }

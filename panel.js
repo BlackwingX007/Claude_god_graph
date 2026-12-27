@@ -21,8 +21,15 @@ function team(A) {
   const L = r.leg; if (L) T.fibo = `ขา${up(L.dir)} ${tx(L.a.p)} ถึง ${tx(L.b.p)} ตอนนี้ย่อกลับมา ${pct(L.now)} ช่วงรอเข้าคือ 50–78.6% (${[L.at(0.5), L.at(0.786)].sort((a, b) => a - b).map(tx).join('–')})`;
   if (A.time) T.time = clock(A.time);
   if (r.line) T.trend = `เส้นขา${up(r.line.dir)}ผ่าน ${r.line.hit} จุด ตอนนี้เส้นอยู่ที่ ${tx(r.line.at(r.end))}`;
-  const p = A.plan; T.plan = p ? `รอ ${side(p.s)} ที่ ${tx(p.entry)} กลาง${p.kind === 'gap' ? ' FVG' : p.s > 0 ? ' Demand' : ' Supply'} เป้าไกลคือ ${p.tpk === '3R' ? '3 เท่าของความเสี่ยง' : p.tpk + ' ' + tx(p.tp2)}` : r.gone ? `แผน ${side(r.gone.p.s)} ที่ ${tx(r.gone.p.entry)} ${r.gone.ran ? 'วิ่งไปถึงเป้า' : 'ถูกแตะ'}ไปแล้วในแท่งที่ยังไม่ปิด รอแท่งนี้ปิดก่อน` : 'ยังไม่มีโซนที่เข้าเงื่อนไขพอ รอก่อนดีกว่า';
+  if (r.rsi) T.rsi = `${r.rsi.v.toFixed(1)} ${mood(r.rsi.v)}` + r.rsi.big.map(b => ` · กราฟ ${App.tfName(b.sec, 1)} ${b.v.toFixed(0)}`).join('') + (hint(A) ? ' · ' + hint(A) : '');
+  const p = A.plan, g = r.gone; T.plan = p ? (p.now ? `RSI ปิดที่ ${p.rsi.toFixed(1)} แรง${p.s > 0 ? 'ซื้อ' : 'ขาย'}สุดขั้ว จึง${p.s > 0 ? 'ซื้อ' : 'ขาย'}ตามที่ ${tx(p.entry)} เป้าคือ 2 และ 3 เท่าของความเสี่ยง` : `รอ ${side(p.s)} ที่ ${tx(p.entry)} กลาง${p.kind === 'gap' ? ' FVG' : p.s > 0 ? ' Demand' : ' Supply'} เป้าไกลคือ ${p.tpk === '3R' ? '3 เท่าของความเสี่ยง' : p.tpk + ' ' + tx(p.tp2)}`)
+    : g ? `แผน ${side(g.p.s)} ที่ ${tx(g.p.entry)} ${{ ran: g.p.now ? 'ราคาวิ่งเลยไปแล้ว ไม่ไล่' : 'วิ่งไปถึงเป้าแล้ว', hit: 'ถูกแตะไปแล้ว', sl: 'โดน SL ไปแล้ว' }[g.how]} ในแท่งที่ยังไม่ปิด รอแท่งนี้ปิดก่อน` : 'ยังไม่มีแผนที่ผ่านเกณฑ์ รอก่อนดีกว่า';
   return T;
+}
+const mood = v => v >= E.RSI.top ? 'แรงซื้อสุดขั้ว' : v > 60 ? 'แรงซื้อนำ' : v >= 40 ? 'แรงซื้อกับแรงขายพอๆ กัน' : v > E.RSI.low ? 'แรงขายนำ' : 'แรงขายสุดขั้ว';
+function hint(A) {                                             // อีกนิดเดียวจะเกิดแผนตามแรง: ต้องปิดแท่งที่ราคาไหน (บอกเฉพาะเมื่อห่างไม่เกิน 3 ATR)
+  const r = A.r, q = r.rsi; if (!q || q.v >= E.RSI.top || q.v <= E.RSI.low) return ''; const near = p => Math.abs(p - r.c) <= 3 * r.atr, bar = A.mid ? 'แท่งนี้' : 'แท่งหน้า';
+  return near(q.up) ? `ถ้า${bar}ปิดเหนือ ${tx(q.up)} RSI จะถึง ${E.RSI.top}` : near(q.down) ? `ถ้า${bar}ปิดใต้ ${tx(q.down)} RSI จะลงถึง ${E.RSI.low}` : '';
 }
 // วัน สัปดาห์ เดือน ปี: ชื่อช่วงก่อนหน้า และชื่อแถวในตาราง
 const UNIT = { D: ['วัน', 'เมื่อวาน'], W: ['สัปดาห์', 'สัปดาห์ก่อน'], M: ['เดือน', 'เดือนก่อน'], Y: ['ปี', 'ปีก่อน'] }, WDAY = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัส', 'ศุกร์', 'เสาร์'];
@@ -48,7 +55,7 @@ function calendar(A) {                                         // ตารา�
     pick ? [el('div', { class: 'seg', role: 'group', 'aria-label': 'เวลาตัดวัน', style: 'margin-top:8px' }, opt('utc', 'ตัดวัน 07:00'), opt('ny', 'ตัดวันตามนิวยอร์ก')), sm(X.ny ? 'วันใหม่เริ่มตอนตลาดนิวยอร์กปิด (04:00 หรือ 05:00 น. ไทย แล้วแต่ฤดู) ตรงกับโบรก MT4 MT5 ที่เซิร์ฟเวอร์เป็น GMT+2/+3' + (S.sym === 'xau' ? ' และไม่นับราคาช่วงที่ตลาดทองหลักปิด' : '') : 'วันใหม่เริ่ม 07:00 น. ไทย เหมือนแท่งวันของ Binance ถ้าแท่งวันใน MT4 MT5 ของคุณเริ่ม 04:00 หรือ 05:00 น. ไทย ให้เลือกตามนิวยอร์ก')] : '');
 }
 function crew(A) {
-  const L = el('ul', { class: 'team' }); for (const k of ['swing', 'time', 'liq', 'zone', 'fibo', 'gap', 'trend', 'plan']) if (A.text[k]) L.append(el('li', {}, el('button', { id: 'say-' + k, class: A.ready || A.said.has(k) ? '' : 'wait', 'aria-pressed': App.show.focus === k, onclick: () => { const s = App.show; if (s.busy) s.finish(); s.focus = s.focus === k ? null : k; s.ch.kick(); for (const b of L.querySelectorAll('button')) b.setAttribute('aria-pressed', b.id === 'say-' + s.focus); } }, App.face(k, 32), el('span', {}, el('b', {}, App.TEAM[k].name), el('br'), A.text[k]))));
+  const L = el('ul', { class: 'team' }); for (const k of ['swing', 'time', 'liq', 'zone', 'fibo', 'gap', 'trend', 'rsi', 'plan']) if (A.text[k]) L.append(el('li', {}, el('button', { id: 'say-' + k, class: A.ready || A.said.has(k) ? '' : 'wait', 'aria-pressed': App.show.focus === k, onclick: () => { const s = App.show; if (s.busy) s.finish(); s.focus = s.focus === k ? null : k; s.ch.kick(); for (const b of L.querySelectorAll('button')) b.setAttribute('aria-pressed', b.id === 'say-' + s.focus); } }, App.face(k, 32), el('span', {}, el('b', {}, App.TEAM[k].name), el('br'), A.text[k]))));
   return L;
 }
 const said = k => { const b = document.getElementById('say-' + k); if (b) b.classList.remove('wait'); };
@@ -56,17 +63,24 @@ const fate = () => { const f = document.getElementById('fate'), t = App.track();
 
 /* ---------- สถิติ ---------- */
 const spread = () => App.S.spread[App.S.sym] || 0, net = (T, key) => E.stats(T.map(x => ({ r: x[key] - spread() / x.risk })), 'r'), hit1 = T => T.filter(x => x.t1 >= 0).length / (T.length || 1);
-// ผลทั้ง 12 เดือน (11 ธ.ค. 2025 – 25 ธ.ค. 2026) คำนวณล่วงหน้าด้วย Engine.backtest จาก data/*-5m-old.csv ต่อกับ *-5m.csv
-// hit = ถึง TP1 ก่อน SL, avg = R เฉลี่ยก่อนหักสเปรด, inv = เฉลี่ย 1/ความเสี่ยง · ปุ่ม "ทดสอบทั้งปี" คำนวณซ้ำให้ตรวจได้ · แก้กติกาใน engine.js แล้วต้องคำนวณใหม่
-const YEAR = {
-  xau: {300:{n:2783,hit:0.3342,avg:0.0063,inv:0.4734,se:0.0274},900:{n:765,hit:0.3765,avg:0.1359,inv:0.1327,se:0.0525},3600:{n:203,hit:0.2512,avg:-0.2463,inv:0.06356,se:0.0914},14400:{n:45,hit:0.3111,avg:-0.0667,inv:0.02817,se:0.207}},
-  btc: {300:{n:2707,hit:0.3528,avg:0.0599,inv:0.009621,se:0.0276},900:{n:831,hit:0.3634,avg:0.0922,inv:0.004544,se:0.05},3600:{n:205,hit:0.4293,avg:0.2878,inv:0.002122,se:0.1037},14400:{n:40,hit:0.525,avg:0.575,inv:0.001057,se:0.2368}}
+/* ผลสอบของแผนแต่ละชนิด แยกตามขนาดแท่ง: [ไม้, ถึง TP1 ก่อน SL, R เฉลี่ยก่อนหักสเปรด, ค่าคลาดเคลื่อน, ATR ÷ ระยะ SL เฉลี่ย, BTC [ไม้, ถึง TP1], ทอง [ไม้, ถึง TP1]]
+ * เลือกกฎจากราคาปี 2012–2023 แล้วสอบกับช่วงที่ไม่เคยใช้: BTC ETH PAXG ม.ค. 2024 – พ.ย. 2026 และ XAUUSDT ธ.ค. 2025 – ธ.ค. 2026 ทีละไม้ ลำดับ SL กับ TP ตัดสินด้วยแท่ง 5 นาที
+ * แท่ง 1 นาทีสอบกับ BTC ETH ม.ค.–ก.พ. และ มิ.ย.–ก.ค. 2023 · ค่าคลาดเคลื่อนจัดกลุ่มรายสัปดาห์ เพราะไม้ในสัปดาห์เดียวกันมักชนะหรือแพ้พร้อมกัน · แก้กฎใน engine.js แล้วต้องสอบใหม่ */
+const ODDS = {
+  rsi: { 60: [3192, 0.3449, 0.0358, 0.0236, 0.5, [1543, 0.324]], 300: [9731, 0.3396, 0.0245, 0.0165, 0.5, [2836, 0.3417], [3929, 0.3375]], 900: [3122, 0.3565, 0.0736, 0.0286, 0.5, [952, 0.3761], [1163, 0.3431]], 3600: [915, 0.3902, 0.1788, 0.0571, 0.5, [274, 0.3759], [356, 0.3904]], 14400: [289, 0.4256, 0.2768, 0.1088, 0.5, [74, 0.4595], [131, 0.3817]], 86400: [50, 0.5, 0.6271, 0.221, 0.5] },
+  wait: { 60: [4894, 0.3045, -0.0845, 0.023, 0.878, [2198, 0.3121]], 300: [13599, 0.3299, -0.0071, 0.0127, 0.932, [3982, 0.3282], [5907, 0.324]], 900: [3871, 0.3601, 0.082, 0.0227, 0.97, [1150, 0.3609], [1581, 0.3751]], 3600: [964, 0.3392, 0.0186, 0.047, 0.974, [292, 0.3733], [377, 0.3369]], 14400: [228, 0.3289, -0.0132, 0.1042, 0.934, [77, 0.3636], [81, 0.284]], 86400: [50, 0.36, 0.08, 0.2047, 1.025] }
 };
-function odds() {
-  const S = App.S, y = App.base().src !== 'spot' && !(App.DB[S.sym].year || {})[S.tf] && (YEAR[S.sym] || {})[S.tf]; if (y) return { hit: y.hit, n: y.n, avg: y.avg - spread() * y.inv, se: y.se, span: '12 เดือน' };
-  const st = App.study(), n = net(st.T, 'r1'); return { hit: hit1(st.T), n: n.n, avg: n.avg, se: n.se, span: span(st) };
+const KIND = { rsi: 'ตามแรง RSI', wait: 'รอย่อหรือเด้ง' }, kindOf = p => p.now ? 'rsi' : 'wait', weak = p => !p.now && p.score < E.MIN_SCORE, exam = k => App.S.sym !== 'csv' && ODDS[k][App.S.tf];
+// โอกาสของแผนชนิด k ณ ตอนนี้ หักสเปรดตามระยะ SL จริงของแผน p (ไม่มีแผนใช้ระยะเฉลี่ยของแผนชนิดนั้น) · กราฟที่ไม่ได้สอบไว้นับจากราคาชุดที่เปิดอยู่
+function odds(k, p, atr) {
+  const o = exam(k); if (o) return { n: o[0], hit: o[1], avg: o[2] - spread() * (p ? 1 / p.risk : o[4] / atr), se: o[3], own: o[App.S.sym === 'btc' ? 5 : 6] };
+  const st = App.study(), T = st.T.filter(x => x.now === (k === 'rsi')), s = net(T, 'r1'); return { n: s.n, hit: hit1(T), avg: s.avg, se: s.se };
 }
+const chance = p => weak(p) ? 'ยังไม่ถึงเกณฑ์' : exam(kindOf(p)) ? `โอกาสถึง TP1 ${pct(exam(kindOf(p))[1])}` : '';
+const tiny = s => s.to <= s.from, SHORT = 'ราคาย้อนหลังของแท่งขนาดนี้ยังสั้นเกินจะทดสอบ';
 const span = s => { const d = Math.round((s.to - s.from) / 86400); return d > 730 ? `${(d / 365.25).toFixed(1)} ปี` : `${d} วัน`; };
+// 1.96 = เกณฑ์ 95% ของแผนเดียว · 2.81 = เกณฑ์ 95% เมื่อสอบพร้อมกัน 10 แบบ (2 ชนิด × 5 กรอบเวลา) ผ่านแค่เกณฑ์แรกจึงยังพูดไม่ได้ว่าชัด
+const fair = s => { const z = s.avg / s.se; return s.n < 30 ? 'ไม้น้อยเกินจะสรุป' : z < -1.96 ? 'ทำตามทุกไม้แล้วขาดทุน' : z > 2.81 && s.n >= 100 ? 'ทำตามทุกไม้แล้วได้กำไรชัดเจนในช่วงที่สอบ' : z > 1.96 ? 'ทำตามทุกไม้แล้วได้กำไรในช่วงที่สอบ แต่ยังไม่ชัดว่าไม่ใช่โชค' : 'ยังแยกไม่ออกจากการเดาสุ่ม'; };
 // 2.91 = เกณฑ์ 95% เมื่อลองพร้อมกัน 14 แบบ (2 สินทรัพย์ × 7 กรอบเวลา)
 const verdict = s => s.n < 30 ? 'ไม้น้อยเกินจะสรุป' : s.avg + 1.96 * s.se < 0 ? 'ทำตามทุกไม้แล้วขาดทุน' : s.avg - 2.91 * s.se > 0 ? 'ทำตามทุกไม้แล้วกำไรในช่วงที่ทดสอบ' : s.avg - 1.96 * s.se > 0 ? 'ดูบวก แต่ลองมา 14 แบบ อาจบวกเพราะบังเอิญ' : 'แยกไม่ออกจากการเดาสุ่ม';
 const spreadBox = (id, extra) => el('label', { class: 'spread' }, 'สเปรดของคุณ', el('input', { id, type: 'number', inputmode: 'decimal', step: 'any', min: 0, value: spread(), onchange: e => { App.S.spread[App.S.sym] = Math.max(0, +e.target.value || 0); App.save(); App.view(); } }), extra || '');
@@ -79,33 +93,45 @@ function yearBtn() {
 const go2 = '<path d="m9 5 7 7-7 7"/>', wideRow = 'grid-template-columns:minmax(0,1fr) auto';
 function liveBox(p) {                                          // เฉพาะตอนดูราคาสด
   const S = App.S, d = App.off();
-  return el('div', { class: 'list' }, p ? el('button', { role: 'switch', 'aria-checked': S.bell, style: wideRow, onclick: () => { App.bell(!S.bell); App.view(); } }, el('span', {}, el('b', {}, 'เตือนด้วยเสียง'), el('small', {}, 'เมื่อถึงจุดเข้า TP หรือ SL ต้องเปิดหน้านี้ค้างไว้')), el('span', { class: 'sw' })) : '',
+  return el('div', { class: 'list' }, el('button', { role: 'switch', 'aria-checked': S.bell, style: wideRow, onclick: () => { App.bell(!S.bell); App.view(); } }, el('span', {}, el('b', {}, 'เตือนด้วยเสียง'), el('small', {}, `เมื่อ${p ? 'ถึงจุดเข้า TP SL หรือ' : ''}มีแผนใหม่ ต้องเปิดหน้านี้ค้างไว้`)), el('span', { class: 'sw' })),
     el('button', { style: wideRow, onclick: () => App.open('match') }, el('span', {}, el('b', {}, 'ปรับราคาให้ตรงโบรก'), el('small', {}, d ? `ปรับอยู่ ${sg(d, App.sym().dec)} จากราคา Binance` : 'ตอนนี้เป็นราคา Binance อาจต่างจาก MT4 MT5 ของคุณ')), el('span', { class: 'dim ar' }, SVG(go2))));
 }
 function plan() {
-  const A = App.A; if (!A || A.kind !== 'ai') return [el('section', {}, P('ให้ทีม AI ไล่ดูสวิง เส้นวันและสัปดาห์ สภาพคล่อง โซน FVG และ Fibonacci แล้วสรุปเป็นแผนเข้า ณ เวลาที่เปิดอยู่'), btn('AI วิเคราะห์ตรงนี้', () => App.ai(), 1))];
+  const A = App.A; if (!A || A.kind !== 'ai') return [el('section', {}, P('ให้ทีม AI ไล่ดูสวิง เส้นวันและสัปดาห์ สภาพคล่อง โซน FVG Fibonacci และ RSI แล้วสรุปเป็นแผนเข้า ณ เวลาที่เปิดอยู่'), btn('AI วิเคราะห์ตรงนี้', () => App.ai(), 1))];
   if (!A.ready) return [el('section', {}, crew(A))];
-  const p = A.plan, r = A.r, T = r.trend.dir, O = p ? (p.s > 0 ? r.short : r.long) : null, flip = q => btn(`ดูฝั่ง ${side(q.s)} (${q.score}/8 ข้อ)`, () => App.ai({ quick: true, swap: true, side: q.s, stay: true }));
-  const live = App.S.live, go = live ? btn('วิเคราะห์ใหม่จากราคาล่าสุด', () => App.ai(), 1) : btn('เล่นต่อ ดูว่าเกิดอะไรขึ้น', () => App.play(), 1), out = [];
+  const p = A.plan, r = A.r, T = r.trend.dir, O = p ? (p.s > 0 ? r.short : r.long) : null, flip = q => btn(`ดูฝั่ง ${side(q.s)} (${q.now ? 'ตามแรง' : q.score + '/8 ข้อ'})`, () => App.ai({ quick: true, swap: true, side: q.s, stay: true }));
+  const live = App.S.live, go = A.next ? '' : live ? btn('วิเคราะห์ใหม่จากราคาล่าสุด', () => App.ai(), 1) : btn('เล่นต่อ ดูว่าเกิดอะไรขึ้น', () => App.play(), 1), out = [];
+  if (A.next) out.push(el('section', {}, el('div', { class: 'head', style: 'margin-bottom:10px' }, badge(side(A.next.s), A.next.s), el('div', {}, el('b', {}, `มีแผนใหม่ เข้า ${tx(A.next.entry)}`), el('small', { class: 'dim' }, `${KIND[kindOf(A.next)]} จากแท่งที่เพิ่งปิด`))), btn('ให้ทีม AI วิเคราะห์ใหม่', () => App.ai(), 1)));
   if (p) {
     const R = (v, s) => (v - p.entry) * p.s, line = (n, v, c) => el('tr', {}, el('td', { class: c }, n), el('td', {}, tx(v)), el('td', { class: 'dim' }, v === p.entry ? '' : sg(R(v), App.sym().dec)), el('td', { class: c }, v === p.entry ? '' : sg(R(v) / p.risk, 1) + 'R'));
     const eat = spread() / p.risk, near = Math.abs(p.tp1 - p.tp2) < 0.06 * Math.abs(p.tp2 - p.entry);
-    out.push(el('section', {}, el('div', { class: 'head' }, badge(side(p.s), p.s), el('div', {}, el('b', {}, `${p.s > 0 ? 'รอซื้อ' : 'รอขาย'}ที่ ${tx(p.entry)}`), el('small', { class: 'dim' }, `${T === p.s ? 'ไปทางเดียวกับเทรนด์' : T ? 'สวนเทรนด์' : 'เทรนด์ไม่ชัด'} เข้าเงื่อนไข ${p.score} จาก 8 ข้อ`))),
+    out.push(el('section', {}, el('div', { class: 'head' }, badge(side(p.s), p.s), el('div', {}, el('b', {}, p.now ? `${p.s > 0 ? 'ซื้อ' : 'ขาย'}ตามแรงที่ ${tx(p.entry)}` : `${p.s > 0 ? 'รอซื้อ' : 'รอขาย'}ที่ ${tx(p.entry)}`), el('small', { class: 'dim' }, `${p.now ? `RSI ปิดที่ ${p.rsi.toFixed(1)}` : `ผ่าน ${p.score} จาก 8 ข้อ${weak(p) ? ` ยังไม่ถึงเกณฑ์ ${E.MIN_SCORE} ข้อ` : ''}`} · ${T === p.s ? 'ไปทางเดียวกับเทรนด์' : T ? 'สวนเทรนด์' : 'เทรนด์ไม่ชัด'}`))),
       el('p', { id: 'fate', role: 'status', style: 'margin:10px 0 0;font-weight:600;color:var(--ivory)', hidden: true }),
       el('div', { class: 'rr', role: 'img', 'aria-label': `เสี่ยง 1 ส่วน เป้า ${p.rr.toFixed(1)} ส่วน` }, el('i', { style: 'flex:1' }), el('i', { style: `flex:${p.rr.toFixed(2)}` }, near ? '' : el('u', { style: `left:${(200 / p.rr).toFixed(1)}%` }))),
-      el('table', { class: 'lad' }, near ? '' : line('TP2', p.tp2, 'up'), near ? line('TP', p.tp2, 'up') : line('TP1', p.tp1, 'up'), line('เข้า', p.entry), line('SL', p.sl, 'down')),
+      el('table', { class: 'lad' }, near ? '' : line('TP2', p.tp2, 'up'), near ? line('TP', p.tp2, 'up') : line('TP1', p.tp1, 'up'), line('เข้า', p.entry), line('SL', p.sl, 'down')), p.now ? sm(`เข้าที่ราคาปิดของแท่ง ถ้าราคา${p.s > 0 ? 'เกิน' : 'ต่ำกว่า'} ${tx(App.chase(p))} ไปแล้วไม่ต้องไล่`) : '',
       el('div', { style: 'margin:8px 0 12px' }, spreadBox('spread', el('span', { class: eat > 0.2 ? 'down' : '' }, `กิน ${pct(eat)} ของระยะ SL`)), eat >= 0.5 ? el('p', { class: 'down', style: 'margin:6px 0 0' }, eat >= 1 ? 'สเปรดกว้างกว่าระยะ SL แผนนี้ใช้จริงไม่ได้' : 'สเปรดกินเกินครึ่งของระยะ SL แผนนี้ไม่คุ้มใช้จริง') : ''), el('div', { class: 'row' }, go, O ? flip(O) : '')));
-  } else {
-    out.push(el('section', {}, el('div', { class: 'head', style: 'margin-bottom:10px' }, badge('รอ'), el('div', {}, el('b', {}, 'ยังไม่มีจุดเข้าที่ผ่านเกณฑ์'), el('small', { class: 'dim' }, r.gone ? A.text.plan : 'ต้องมีโซนให้รอใกล้ราคา และเข้าเงื่อนไขอย่างน้อย 4 จาก 8 ข้อ'))), el('div', { class: 'row' }, go, r.long ? flip(r.long) : '', r.short ? flip(r.short) : '')));
+  } else if (!A.next) {
+    out.push(el('section', {}, el('div', { class: 'head', style: 'margin-bottom:10px' }, badge('รอ'), el('div', {}, el('b', {}, 'ยังไม่มีจุดเข้าที่ผ่านเกณฑ์'), el('small', { class: 'dim' }, r.gone ? A.text.plan : `รอย่อหรือเด้งต้องผ่าน ${E.MIN_SCORE} จาก 8 ข้อ ตามแรงต้องปิดแท่งที่ RSI ${E.RSI.top} ขึ้นไปหรือ ${E.RSI.low} ลงมา`))), hint(A) ? P(hint(A) + ' แล้วจะมีแผนตามแรง') : '', el('div', { class: 'row' }, go, r.long ? flip(r.long) : '', r.short ? flip(r.short) : '')));
   }
   if (live) out.push(liveBox(p));
-  const n = odds();
-  out.push(el('section', {}, h3('แผนแบบนี้เคยได้ผลแค่ไหน'), n.n < 30 ? '' : el('div', { class: 'big' }, el('b', {}, pct(n.hit, 1)), 'ถึง TP1 ก่อนโดน SL'), !n.n ? P(`ใน ${n.span} ของราคาชุดนี้ยังไม่มีแผนไหนถูกเปิดไม้ จึงยังไม่มีสถิติ`) : n.n < 30 ? P(`แท่งขนาดนี้ใน ${n.span} มีแค่ ${n.n} ไม้ ถึง TP1 ก่อนโดน SL ${Math.round(n.hit * n.n)} ไม้ น้อยเกินจะสรุปว่าแผนแบบนี้ดีหรือไม่ดี`) : P(`ต้องเกิน 33.3% ถึงจะเสมอตัวก่อนหักสเปรด พอหักแล้วเฉลี่ย ${sg(n.avg)}R ต่อไม้ (${num(n.n)} ไม้ใน ${n.span}) `, el('b', { style: 'font-weight:600' }, verdict(n))), btn('ดูสถิติเต็ม', () => App.open('bt'))));
+  out.push(record(A));
   if (sample) out.push(claudeBox(A));
   out.push(el('section', {}, h3('ทีมเห็นอะไรบ้าง'), sm('แตะชื่อเพื่อเน้นเฉพาะส่วนนั้นบนกราฟ'), crew(A)), calendar(A));
-  if (p) out.push(el('section', {}, h3('เงื่อนไข 8 ข้อของแผนนี้'), el('ul', { class: 'why' }, Object.keys(E.REASONS).map(k => { const y = p.why.includes(k); return el('li', { class: y ? 'yes' : 'no' }, SVG(y ? YES : NO), el('span', {}, E.REASONS[k], k === 'ema' && r.few ? ' (แท่งยังไม่ครบ 200 คิดไม่ได้)' : '')); }))));
+  if (p && p.now) out.push(el('section', {}, h3('ทำไมตามแรง'), P(`แท่งล่าสุดปิดที่ RSI ${p.rsi.toFixed(1)} ${p.s > 0 ? `ถึงเกณฑ์ ${E.RSI.top}` : `ลงถึงเกณฑ์ ${E.RSI.low}`} แรง${p.s > 0 ? 'ซื้อ' : 'ขาย'}ระดับนี้ที่ผ่านมาไปต่อบ่อยกว่าปกติ แผนชนิดนี้ดู RSI ข้อเดียว ไม่ใช้ 8 ข้อของแผนรอย่อ`), App.S.ind.rsi ? '' : btn('เปิด RSI ใต้กราฟ', () => App.toggle('rsi', true).then(() => App.view()))));
+  else if (p) out.push(el('section', {}, h3('เงื่อนไข 8 ข้อของแผนนี้'), el('ul', { class: 'why' }, Object.keys(E.REASONS).map(k => { const y = p.why.includes(k); return el('li', { class: y ? 'yes' : 'no' }, SVG(y ? YES : NO), el('span', {}, E.REASONS[k])); }))));
   out.push(el('section', {}, el('details', {}, el('summary', {}, 'คำย่อบนกราฟ'), sm('แตะป้ายไหนบนกราฟก็ได้ จะมีคำอธิบายของป้ายนั้นขึ้นมา'), glossary()), sm('ใช้ฝึกอ่านกราฟ ไม่ใช่คำแนะนำให้ซื้อหรือขาย')));
   setTimeout(fate); return out;
+}
+
+// แผนแต่ละชนิดเคยได้ผลแค่ไหนบนแท่งขนาดนี้ ชนิดของแผนที่เปิดอยู่เป็นตัวสว่าง
+function record(A) {
+  const S = App.S, p = A.plan, me = p && kindOf(p), L = ['rsi', 'wait'].map(k => ({ k, on: k === me, o: odds(k, k === me ? p : null, A.r.atr) })), was = exam('rsi'), few = o => o.n < 30, one = me && L.find(x => x.on).o, name = App.sym().name;
+  const row = (n, a, b, on, c) => el('tr', { class: on ? 'on' : me ? 'dim' : '' }, el('td', {}, n), el('td', {}, a), el('td', { class: c || '' }, b)), best = L.every(x => x.o.avg < 0) && S.tf < 900 && S.sym !== 'csv';
+  const say = !p ? '' : weak(p) ? `แผนที่เปิดอยู่ผ่านแค่ ${p.score} ข้อ ไม่ถึงเกณฑ์ สถิตินี้จึงไม่ครอบคลุม` : `แผนที่เปิดอยู่: ${fair(one)}` + (few(one) ? '' : ` ค่าเฉลี่ยคลาดเคลื่อนได้ ±${(1.96 * one.se).toFixed(2)}R`) + (one.own ? ` เฉพาะ${name} ${pct(one.own[1])} จาก ${num(one.own[0])} ไม้` : '');
+  return el('section', {}, h3('แผนแบบนี้เคยได้ผลแค่ไหน'), el('table', { class: 'odds' }, el('tr', {}, ['', 'ถึง TP1 ก่อน SL', 'เฉลี่ยต่อไม้'].map(t => el('th', {}, t))), L.map(({ k, on, o }) => few(o) ? row(KIND[k], o.n ? `${Math.round(o.hit * o.n)} จาก ${o.n} ไม้` : 'ยังไม่มีไม้', '–', on) : row(KIND[k], pct(o.hit, 1), sg(o.avg) + 'R', on, o.avg < 0 ? 'down' : 'up')), row('เสมอตัว', '33.3%', '0')),
+    say ? P(el('b', { style: 'font-weight:600' }, say)) : '', best ? P(`แท่ง ${App.tfName(S.tf, 1)} ยังไม่มีแผนไหนชนะสเปรด ที่ได้ผลชัดคือแผนตามแรงบนแท่ง 1 ชั่วโมง`) : '',
+    sm(was ? `สอบกับราคาจริงของ BTC และ ETH${S.tf === 60 ? ' ปี 2023' : ' กับทอง ปี 2024–2026'} ที่ไม่ได้ใช้ตอนเลือกกฎ ตามแรง ${num(L[0].o.n)} ไม้ รอย่อ ${num(L[1].o.n)} ไม้ ค่าเฉลี่ยหักสเปรดของคุณแล้ว` : tiny(App.study()) ? SHORT : `นับจากราคา ${span(App.study())} ที่เปิดอยู่ หักสเปรดของคุณแล้ว${L.some(x => few(x.o)) ? ' ไม้ยังน้อยเกินจะสรุป' : ''}`),
+    el('div', { class: 'row' }, best ? btn('ไปกราฟ 1 ชั่วโมง', () => App.pick(S.sym, 3600)) : '', btn('ดูสถิติเต็ม', () => App.open('bt'))));
 }
 
 /* ---------- ให้ Claude อ่านกราฟ (ปุ่มเดียวในหน้านี้ที่เรียก AI จริง กดหนึ่งครั้ง = หนึ่งคำขอ ใช้โควตาของผู้กด) ---------- */
@@ -115,7 +141,7 @@ async function findClaude() {
   if (sample && App.S.view === 'plan') App.view();
 }
 function brief(A) {
-  const { G, S } = App, D = G.D, r = A.r, m = App.sym(), rows = [], n = odds(), pl = p => p ? `${side(p.s)} entry ${tx(p.entry)} SL ${tx(p.sl)} TP1 ${tx(p.tp1)} TP2 ${tx(p.tp2)} (R:R 1:${p.rr.toFixed(1)}, เข้าเงื่อนไข ${p.score}/8: ${p.why.map(k => E.REASONS[k]).join(', ') || 'ไม่มี'})` : 'ไม่มี';
+  const { G, S } = App, D = G.D, r = A.r, m = App.sym(), rows = [], pl = p => p ? `${side(p.s)} entry ${tx(p.entry)} SL ${tx(p.sl)} TP1 ${tx(p.tp1)} TP2 ${tx(p.tp2)} (R:R 1:${p.rr.toFixed(1)}, ${p.now ? `ตามแรง RSI ${p.rsi.toFixed(1)} เข้าที่ราคาปิด` : `รอที่โซน ผ่าน ${p.score}/8 ข้อ${weak(p) ? ' ไม่ถึงเกณฑ์ ' + E.MIN_SCORE : ''}: ${p.why.map(k => E.REASONS[k]).join(', ') || 'ไม่มี'}`})` : 'ไม่มี', stat = k => { const o = odds(k, A.plan && kindOf(A.plan) === k ? A.plan : null, r.atr); return `${KIND[k]} ถึง TP1 (2R) ก่อน SL ${pct(o.hit, 1)} จาก ${o.n} ไม้ เฉลี่ย ${sg(o.avg)}R ต่อไม้ (${fair(o)})`; };
   for (let i = Math.max(0, A.end - 59); i <= A.end; i++) rows.push([App.barAt(D.t[i]), tx(D.o[i]), tx(D.h[i]), tx(D.l[i]), tx(D.c[i]), Math.round(D.v[i])].join(' '));
   return `คุณกำลังช่วยคนไทยที่หัดเทรดอ่านกราฟ ${m.name} (${m.code}) แท่ง ${App.tfName(S.tf, 1)} ณ ${App.when(A.t)} น.
 ตอบเป็นภาษาไทยแบบคุยกัน เป็นข้อความธรรมดา ห้ามใช้ markdown ไม่เกิน 130 คำ แบ่ง 3 ย่อหน้าสั้น: ราคากำลังทำอะไรอยู่ / แผนที่ระบบเสนอมีจุดแข็งและจุดอ่อนอะไร / อะไรจะทำให้มุมมองนี้ผิด และควรรอดูอะไรต่อ
@@ -124,9 +150,10 @@ function brief(A) {
 
 สิ่งที่ระบบตรวจเจอ (มาจากกติกาคงที่ อาจผิดได้):
 ${Object.keys(A.text).map(k => '- ' + App.TEAM[k].name + ': ' + A.text[k]).join('\n')}
+ระบบเลือก: ${r.plan ? side(r.plan.s) : 'รอ ยังไม่มีแผนที่ผ่านเกณฑ์'}
 แผน LONG: ${pl(r.long)}
 แผน SHORT: ${pl(r.short)}
-สถิติย้อนหลังของแผนแบบนี้: ถึง TP1 (2R) ก่อน SL ${pct(n.hit, 1)} จาก ${n.n} ไม้ใน ${n.span} ต้องเกิน 33.3% ถึงจะเสมอตัวก่อนหักสเปรด หลังหักสเปรด ${spread()} เฉลี่ย ${sg(n.avg)}R ต่อไม้ (${verdict(n)})
+สถิติของแผนแต่ละชนิดหลังหักสเปรด ${spread()} (เสมอตัวที่ 33.3%): ${stat('rsi')} / ${stat('wait')}
 ATR ${tx(r.atr)} ราคาปิดล่าสุด ${tx(r.c)}${App.above().filter(x => x.dir != null).map(x => ` เทรนด์กราฟ${x.tf === 86400 ? 'วัน' : 'สัปดาห์'}: ${x.dir > 0 ? 'ขึ้น' : x.dir < 0 ? 'ลง' : 'ไม่ชัด'}`).join('')}
 
 แท่งราคา 60 แท่งล่าสุด (เวลา open high low close volume):
@@ -181,18 +208,23 @@ function wave() {
 
 /* ---------- อินดิเคเตอร์ ---------- */
 const IND = [
+  ['rsi', 'RSI', 'แรงซื้อเทียบแรงขาย 0 ถึง 100 อยู่ใต้กราฟ เขียวคือ 75 ขึ้นไป แดงคือ 25 ลงมา AI ใช้สองค่านี้ตามแรง'],
   ['time', 'เส้นวันและสัปดาห์', 'เส้นแบ่งวันกับสัปดาห์ และราคาสูงสุดต่ำสุดของเมื่อวานกับสัปดาห์ก่อน (กราฟวันใช้สัปดาห์กับเดือน)'],
   ['ribbon', 'ริบบิ้น EMA', 'ค่าเฉลี่ย 10 เส้น แผ่ออกคือแรงไปทางเดียว บีบเข้าคือพักตัว'], ['trend', 'เส้นเทรนด์หลัก', 'เปลี่ยนสีตามทิศ มีป้าย Buy Sell ตอนย่อแล้วกลับตัว'],
   ['waves', 'คลื่นขอบ', 'ขอบบนล่างที่ราคามักยืดไปสุดแล้วกลับ มีป้าย Buy Sell'], ['zones', 'โซนแรงซื้อขาย', 'แถบแดงคือแรงขาย แถบเขียวคือแรงซื้อ ที่ยังไม่ถูกทำลาย'],
   ['profile', 'โปรไฟล์วอลุ่ม', 'ราคาไหนซื้อขายกันหนาแน่นสุดในช่วงที่เห็น'], ['big', 'ไม้ใหญ่', '']
 ];
+function rsiNow() {                                            // ค่าของแท่งที่ปิดแล้ว และค่าที่กำลังขยับของแท่งที่ยังไม่ปิด
+  const { G, chart } = App, v = G.K.rsi.v[G.end], q = chart.now; if (isNaN(v)) return ''; const live = q && q.i > G.end ? E.rsiNext(G.K.rsi, G.end, q.c - G.D.c[G.end]) : NaN;
+  return isNaN(live) ? `แท่งล่าสุดปิดที่ ${v.toFixed(1)}` : `ตอนนี้ ${live.toFixed(1)} แท่งที่ปิดล่าสุด ${v.toFixed(1)}`;
+}
 function ind() {
   const S = App.S, m = App.sym(), L = el('div', { class: 'list' });
   for (const [k, n, d] of IND) {
     if (k === 'big' && S.sym === 'csv') continue;
     const t = d || deals();
     const sig = S.ind[k] && (k === 'trend' || k === 'waves') ? App.series(k).sig : null, q = sig && E.hitRate(App.G.K, sig, App.G.end);
-    L.append(el('button', { role: 'switch', 'aria-checked': !!S.ind[k], onclick: () => App.toggle(k), style: 'grid-template-columns:minmax(0,1fr) auto' }, el('span', {}, el('b', {}, n), el('small', {}, t), q && q.n ? el('small', { style: 'display:block;color:var(--ivory)' }, `ป้ายถูกทาง ${pct(q.p)} จาก ${num(q.n)} ครั้ง (โยนเหรียญได้ 50%)`) : ''), el('span', { class: 'sw' })));
+    L.append(el('button', { role: 'switch', 'aria-checked': !!S.ind[k], onclick: () => App.toggle(k), style: 'grid-template-columns:minmax(0,1fr) auto' }, el('span', {}, el('b', {}, n), el('small', {}, t), q && q.n ? el('small', { style: 'display:block;color:var(--ivory)' }, `ป้ายถูกทาง ${pct(q.p)} จาก ${num(q.n)} ครั้ง (โยนเหรียญได้ 50%)`) : k === 'rsi' && S.ind.rsi && rsiNow() ? el('small', { style: 'display:block;color:var(--ivory)' }, rsiNow()) : ''), el('span', { class: 'sw' })));
   }
   const n = Object.keys(S.ind).length;
   return [L, el('section', {}, el('div', { class: 'row' }, btn('เปิดทั้งหมด', async () => { for (const [k] of IND) if (!S.ind[k] && !(k === 'big' && S.sym === 'csv')) { await App.toggle(k, true); await new Promise(r => setTimeout(r, 260)); } }), n ? btn('ปิดทั้งหมด', () => { for (const k in S.ind) delete S.ind[k]; App.draw(); App.layout(); App.save(); App.view(); }) : ''))];
@@ -230,18 +262,20 @@ const WORD = {
   Supply: q => ['โซนแรงขาย', 'ราคาเคยพุ่งลงแรงจากตรงนี้ ถ้ากลับขึ้นมาอาจเจอแรงขายอีก แผนฝั่งขายใช้กลางโซนเป็นจุดรอเข้า', 'เลิกใช้เมื่อมีแท่งปิดเหนือโซน', q && `${band(q.z)} ${zoneNow(q.z)}`],
   Demand: q => ['โซนแรงซื้อ', 'ราคาเคยพุ่งขึ้นแรงจากตรงนี้ ถ้ากลับลงมาอาจเจอแรงซื้ออีก แผนฝั่งซื้อใช้กลางโซนเป็นจุดรอเข้า', 'เลิกใช้เมื่อมีแท่งปิดใต้โซน', q && `${band(q.z)} ${zoneNow(q.z)}`],
   FVG: q => ['Fair Value Gap', 'ช่องว่างจากแท่งที่พุ่งแรงจนราคาซื้อขายไม่ทัน ราคามักย้อนกลับมาแตะ แผนใช้กึ่งกลางช่องเป็นจุดรอเข้า', 'แถบที่เห็นคือส่วนที่ยังไม่ถูกเติม', q && `ขา${q.z.s > 0 ? 'ขึ้น' : 'ลง'} ${band(q.z)} ${gapNow(q.z)}`],
-  Fibo: q => ['Fibonacci Retracement', { 0.5: 'ย่อกลับมาครึ่งทางของขาล่าสุด แผนที่จุดเข้าอยู่ระหว่าง 0.5 ถึง 0.786 จะได้คะแนนเพิ่มหนึ่งข้อ', 0.618: 'ย่อกลับมา 61.8% ของขาล่าสุด แถบสีจากเส้นนี้ถึง 0.786 คือช่วงที่คนนิยมรอเข้า', 0.786: 'ย่อกลับมา 78.6% ของขาล่าสุด เป็นขอบลึกสุดของช่วงที่คนนิยมรอเข้า', 1: 'จุดเริ่มของขาล่าสุด ถ้าราคาผ่านไป ขานี้ใช้วัดไม่ได้แล้ว' }[q && q.f] || 'วัดว่าราคาย่อกลับมากี่ส่วนของขาล่าสุด 0.5 คือครึ่งทาง 1 คือกลับไปถึงจุดเริ่ม คนนิยมรอเข้าช่วง 0.618 ถึง 0.786', FIB, at(q)],
+  Fibo: q => ['Fibonacci Retracement', { 0.5: 'ย่อกลับมาครึ่งทางของขาล่าสุด เป็นขอบตื้นสุดของช่วงที่คนนิยมรอเข้า', 0.618: 'ย่อกลับมา 61.8% ของขาล่าสุด แถบสีจากเส้นนี้ถึง 0.786 คือช่วงที่คนนิยมรอเข้า', 0.786: 'ย่อกลับมา 78.6% ของขาล่าสุด เป็นขอบลึกสุดของช่วงที่คนนิยมรอเข้า', 1: 'จุดเริ่มของขาล่าสุด ถ้าราคาผ่านไป ขานี้ใช้วัดไม่ได้แล้ว' }[q && q.f] || 'วัดว่าราคาย่อกลับมากี่ส่วนของขาล่าสุด 0.5 คือครึ่งทาง 1 คือกลับไปถึงจุดเริ่ม คนนิยมรอเข้าช่วง 0.618 ถึง 0.786', FIB, at(q)],
   cut: q => [q.u === 'D' ? 'เส้นแบ่งวัน' : 'เส้นแบ่งสัปดาห์', q.u === 'D' ? 'วันใหม่เริ่มตรงเส้นตั้งนี้ เส้นทึบคือวันจันทร์ซึ่งขึ้นสัปดาห์ใหม่' : 'สัปดาห์ใหม่เริ่มตรงเส้นตั้งนี้ นับจากวันจันทร์', '', `เริ่ม ${App.when(q.t)} น.${App.sym().tz === 7 ? ' เวลาไทย' : ''}`],
   LONG: q => ['ฝั่งซื้อ', 'แผนได้กำไรเมื่อราคาขึ้น' + (q ? '' : ' เลขท้ายเช่น 1:4 คือเสี่ยง 1 ส่วนเพื่อหวัง 4 ส่วน'), 'สัดส่วนนี้ไม่ได้บอกโอกาสชนะ', q && `เสี่ยง 1 ส่วน เป้าไกล ${q.rr.toFixed(1)} ส่วน`],
   SHORT: q => ['ฝั่งขาย', 'แผนได้กำไรเมื่อราคาลง', 'สัดส่วนนี้ไม่ได้บอกโอกาสชนะ', q && `เสี่ยง 1 ส่วน เป้าไกล ${q.rr.toFixed(1)} ส่วน`],
-  Entry: q => ['จุดเข้า', 'ราคาที่แผนรอเข้า ตั้งคำสั่งรอไว้ ไม่ไล่ราคา', 'ราคาไม่มาถึงใน 36 แท่ง ถือว่ายกเลิก', at(q)],
-  SL: q => ['Stop Loss', 'จุดตัดขาดทุน ราคามาถึงตรงนี้คือแผนผิด ให้ออก จะเสียเท่าที่ตั้งใจเสี่ยงไว้ (1R)', 'อยู่พ้นขอบโซนครึ่ง ATR ถ้ามีสวิงอยู่ติดกันจะหลบไปหลังสวิงนั้น', at(q)],
+  Entry: q => q && q.plan && q.plan.now ? ['จุดเข้า', 'ราคาปิดของแท่งที่ RSI สุดขั้ว แผนตามแรงเข้าทันทีที่แท่งปิด', `ถ้าราคา${q.plan.s > 0 ? 'เกิน' : 'ต่ำกว่า'} ${tx(App.chase(q.plan))} ไปแล้วไม่ต้องไล่`, at(q)] : ['จุดเข้า', 'ราคาที่แผนรอเข้า ตั้งคำสั่งรอไว้ ไม่ไล่ราคา', `ราคาไม่มาถึงใน ${E.WAIT} แท่ง ถือว่ายกเลิก`, at(q)],
+  SL: q => ['Stop Loss', 'จุดตัดขาดทุน ราคามาถึงตรงนี้คือแผนผิด ให้ออก จะเสียเท่าที่ตั้งใจเสี่ยงไว้ (1R)', q && q.plan && q.plan.now ? 'แผนตามแรงวางไว้ห่างจุดเข้า 2 ATR' : 'อยู่พ้นขอบโซนครึ่ง ATR ถ้ามีสวิงอยู่ติดกันจะหลบไปหลังสวิงนั้น', at(q)],
   TP1: q => ['Take Profit 1', 'เป้าแรก ได้กำไร 2 เท่าของที่เสี่ยง (2R)', '', at(q)],
-  TP2: q => ['Take Profit 2', !q ? 'เป้าไกล วางไว้ที่ BSL หรือ SSL ฝั่งที่แผนหวังให้ราคาไป ถ้าไม่มีแนวที่เหมาะใช้ 3 เท่าของที่เสี่ยง' : q.k === '3R' ? 'เป้าไกล ได้กำไร 3 เท่าของที่เสี่ยง (3R) ใช้เมื่อไม่มี BSL หรือ SSL ที่ระยะเหมาะ' : `เป้าไกล วางไว้ที่ ${q.k} ซึ่งคาดว่ามีคำสั่งกองรออยู่`, '', at(q)],
+  TP2: q => ['Take Profit 2', !q ? 'เป้าไกล วางไว้ที่ BSL หรือ SSL ฝั่งที่แผนหวังให้ราคาไป ถ้าไม่มีแนวที่เหมาะใช้ 3 เท่าของที่เสี่ยง' : q.k === '3R' ? 'เป้าไกล ได้กำไร 3 เท่าของที่เสี่ยง (3R)' + (q.now ? '' : ' ใช้เมื่อไม่มี BSL หรือ SSL ที่ระยะเหมาะ') : `เป้าไกล วางไว้ที่ ${q.k} ซึ่งคาดว่ามีคำสั่งกองรออยู่`, '', at(q)],
   TP: q => ['Take Profit', WORD.TP2(q)[1].replace('เป้าไกล', 'เป้ากำไร'), '', at(q)],
   R: () => ['หน่วยความเสี่ยง', 'ระยะจากจุดเข้าถึง SL คือ 1R ถ้าได้ 2R คือกำไรสองเท่าของที่เสี่ยง'],
   ATR: () => ['Average True Range', 'ระยะแกว่งเฉลี่ยต่อแท่ง'],
-  wait: q => ['ยังไม่มีแผน', q.gone ? 'ราคาในแท่งที่ยังไม่ปิดไปแตะจุดเข้าหรือเป้าของแผนแล้ว รอแท่งนี้ปิด แล้วค่อยวิเคราะห์ใหม่' : 'ต้องมีโซนหรือ FVG ให้รอใกล้ราคา และเข้าเงื่อนไขอย่างน้อย 4 จาก 8 ข้อ ตอนนี้ยังไม่ครบ'],
+  RSI: q => ['Relative Strength Index', 'เทียบแรงซื้อกับแรงขายของ 14 แท่งล่าสุด เกิน 50 คือแรงซื้อนำ หลายตำราบอกว่าเกิน 70 หรือต่ำกว่า 30 ให้ระวังกลับตัว แต่ที่ทดสอบมา แรงระดับ 75 หรือ 25 ไปต่อบ่อยกว่าปกติ AI จึงใช้ตามแรง ไม่ได้ใช้สวน', 'AI ใช้ค่าตอนแท่งปิดเท่านั้น', q && !q.v && rsiNow(), q ? 'RSI 14' : ''],
+  peak: q => ['RSI สุดขั้วครั้งล่าสุด', `แท่งนี้ปิดตอนแรง${q.s > 0 ? 'ซื้อ' : 'ขาย'}สุดขั้ว ถ้าเพิ่งเกิดใน ${E.RSI.back} แท่ง แผนรอย่อที่ไปทางเดียวกันได้เพิ่มหนึ่งข้อ`, `เกณฑ์คือ ${E.RSI.top} ขึ้นไปหรือ ${E.RSI.low} ลงมา`, `${q.v.toFixed(1)} เมื่อ ${App.barAt(q.t)}`, `RSI ${q.v.toFixed(0)}`],
+  wait: q => ['ยังไม่มีแผน', q.gone ? 'ราคาในแท่งที่ยังไม่ปิดทำให้แผนล่าสุดใช้ไม่ได้แล้ว รอแท่งนี้ปิด แล้วค่อยวิเคราะห์ใหม่' : `แผนรอย่อหรือเด้งต้องผ่านอย่างน้อย ${E.MIN_SCORE} จาก 8 ข้อ แผนตามแรงต้องมีแท่งปิดที่ RSI ${E.RSI.top} ขึ้นไปหรือ ${E.RSI.low} ลงมา ตอนนี้ยังไม่มีทั้งสองแบบ`],
   goal: q => [q.done ? 'ราคามาถึงแล้ว' : 'เป็นค่าประมาณ', 'ช่วงราคาที่คลื่นนี้น่าจะจบ คิดจากความยาวของคลื่นก่อนหน้า', '', band(q.z)],
   bad: q => ['จุดที่ทำให้นับผิด', q.off ? 'ราคาผ่านเส้นนี้ไปแล้ว การนับคลื่นชุดนี้ใช้ไม่ได้ ให้นับใหม่จากราคาล่าสุด' : 'ถ้าราคาผ่านเส้นนี้ การนับคลื่นชุดนี้ใช้ไม่ได้ ให้เลิกเชื่อแล้วนับใหม่', '', at(q)],
   past: q => [!q.s ? 'ค่ากลางของอดีต' : q.s > 0 ? 'ขอบบนของอดีต' : 'ขอบล่างของอดีต', past(q, !q.s ? 'ครึ่งหนึ่งจบสูงกว่าจุดนี้ อีกครึ่งจบต่ำกว่า' : `ราว 80% จบ${q.s > 0 ? 'ต่ำกว่า' : 'สูงกว่า'}ระดับนี้`), `นับที่ ${q.len} แท่งถัดมา`, at(q)],
@@ -266,7 +300,7 @@ for (const [k, n, d] of IND) WORD['ind-' + k] = () => ['อินดิเคเ
 const words = L => L.filter(([k]) => WORD[k]).map(([k, q]) => { const [n, t, r, v, a] = WORD[k](q); return el('div', {}, el('b', {}, a || q && q.a || k), ' ', el('span', { class: 'dim' }, n), v ? el('p', { class: 'val' }, v) : '', el('p', {}, t), r && L.length < 2 ? sm(r) : ''); });
 const glossary = () => {                                        // รายการคำย่อที่เจอบนกราฟของกรอบเวลานี้
   const t = App.S.tf, U = t < 86400 ? 'DW' : t < 604800 ? 'WM' : 'MY';
-  return el('dl', {}, ['HH', 'HL', 'LH', 'LL', 'BOS', 'CHoCH', 'BSL', 'SSL', 'Supply', 'Demand', 'FVG', 'Fibo', ...[...U].flatMap(u => [`P${u}H`, `P${u}L`]), 'LONG', 'SHORT', 'Entry', 'SL', 'TP1', 'TP2', 'R', 'ATR', ...(App.S.ind.profile ? ['POC'] : [])].map(k => { const [n, x] = WORD[k](); return [el('dt', {}, k), el('dd', {}, el('span', { class: 'ink' }, n), ' ', x)]; }));
+  return el('dl', {}, ['HH', 'HL', 'LH', 'LL', 'BOS', 'CHoCH', 'BSL', 'SSL', 'Supply', 'Demand', 'FVG', 'Fibo', ...[...U].flatMap(u => [`P${u}H`, `P${u}L`]), 'LONG', 'SHORT', 'Entry', 'SL', 'TP1', 'TP2', 'R', 'ATR', 'RSI', ...(App.S.ind.profile ? ['POC'] : [])].map(k => { const [n, x] = WORD[k](); return [el('dt', {}, k), el('dd', {}, el('span', { class: 'ink' }, n), ' ', x)]; }));
 };
 
 /* ---------- AI Lab ---------- */
@@ -325,7 +359,7 @@ function plot(c, L, o) {
 /* ---------- ลอง SL/TP 36 แบบ ---------- */
 let cell = [2, 3];
 function heat() {
-  const st = App.study(); if (!st.T.length) return [el('section', {}, P(`ใน ${span(st)} ของแท่งขนาดนี้ยังไม่มีไม้ให้ลอง เลือกกรอบเวลาที่เล็กลง`))];
+  const st = App.study(); if (!st.T.length) return [el('section', {}, P(tiny(st) ? SHORT + ' เลือกกรอบเวลาที่เล็กลง' : `ใน ${span(st)} ของแท่งขนาดนี้ยังไม่มีไม้ให้ลอง เลือกกรอบเวลาที่เล็กลง`))];
   const sp = spread(), V = x => x.avg - sp * x.inv, all = st.grid.flat(), good = all.filter(x => V(x) > 0).length, best = all.reduce((a, b) => V(b) > V(a) ? b : a), x = st.grid[cell[0]][cell[1]];
   const T = el('table', { class: 'heat' }, el('tr', {}, el('th', {}, 'SL \\ TP'), E.TPS.map(t => el('th', {}, t))), st.grid.map((r, i) => el('tr', {}, el('th', {}, E.SLS[i]), r.map((q, j) => { const v = V(q), a = Math.min(0.85, 0.12 + Math.abs(v) / 0.3 * 0.7).toFixed(2); return el('td', {}, el('button', { style: `background:rgba(${v < 0 ? '207,47,66' : '22,150,106'},${a})`, 'aria-pressed': cell[0] === i && cell[1] === j, 'aria-label': `SL ${q.sl} TP ${q.tp} เฉลี่ย ${sg(v)} R`, onclick: () => { cell = [i, j]; App.view(); } }, sg(v))); }))));
   return [el('section', {}, P(`ใช้จุดเข้าของ AI ${num(st.T.length)} ไม้ใน ${span(st)} แล้วเปลี่ยนแค่ SL กับ TP (หน่วยเท่าของ ATR) ตัวเลขคือกำไรเฉลี่ยต่อไม้เป็น R หลังหักสเปรด`), T),
@@ -334,13 +368,13 @@ function heat() {
 
 /* ---------- สถิติย้อนหลัง ---------- */
 function bt() {
-  const st = App.study(), T = st.T; if (!T.length) return [el('section', {}, P('ช่วงข้อมูลนี้ยังไม่มีแผนที่เข้าเงื่อนไขเลย'))];
+  const st = App.study(), T = st.T; if (!T.length) return [el('section', {}, P(tiny(st) ? SHORT : 'ช่วงข้อมูลนี้ยังไม่มีแผนที่ผ่านเกณฑ์เลย'))];
   const c = el('canvas', { class: 'plot', role: 'img', 'aria-label': 'เส้นกำไรสะสมถ้าทำตามทุกไม้' }), sp = spread(), cum = k => { let s = 0; return [0, ...T.map(x => s += x[k] - sp / x.risk)]; }, a = cum('r1'), b = cum('r2'), n1 = net(T, 'r1'), n2 = net(T, 'r2'), thin = y => { const k = Math.max(1, Math.floor(y.length / 500)); return y.filter((_, i) => i % k === 0 || i === y.length - 1); }, A1 = thin(a), B1 = thin(b);
   requestAnimationFrame(() => plot(c, [{ y: B1, x0: 0, col: '#74c7ff', label: `${sg(n2.sum, 0)}R` }, { y: A1, x0: 0, col: '#f4ead2', label: `${sg(n1.sum, 0)}R` }], { n: A1.length, zero: true, right: 58 }));
-  const G = [['ทุกไม้', T], ['ตามเทรนด์', T.filter(x => x.with)], ['สวนเทรนด์', T.filter(x => !x.with)], ['เข้า 6 ข้อขึ้นไป', T.filter(x => x.score >= 6)], ['LONG', T.filter(x => x.s > 0)], ['SHORT', T.filter(x => x.s < 0)]];
+  const G = [['ทุกไม้', T], [KIND.rsi, T.filter(x => x.now)], [KIND.wait, T.filter(x => !x.now)], ['ตามเทรนด์', T.filter(x => x.with)], ['สวนเทรนด์', T.filter(x => !x.with)], ['LONG', T.filter(x => x.s > 0)], ['SHORT', T.filter(x => x.s < 0)]];
   return [el('section', {}, h3('กำไรสะสมถ้าทำตามทุกไม้ หลังหักสเปรด'), c, el('p', { class: 'small', style: 'margin-top:6px' }, el('span', { style: 'color:#f4ead2' }, 'สีงาช้าง ปิดที่ TP1'), ' · ', el('span', { style: 'color:#74c7ff' }, 'สีฟ้า ถือถึง TP2')), P(`${num(T.length)} ไม้ใน ${span(st)} เฉลี่ย ${sg(n1.avg)}R ต่อไม้ (คลาดเคลื่อน ±${(1.96 * n1.se).toFixed(2)}) ${verdict(n1)} ช่วงแย่สุดติดลบต่อเนื่อง ${num(n1.dd)}R`), el('div', { class: 'row' }, yearBtn())),
     el('section', {}, el('table', {}, el('tr', {}, ['', 'ไม้', 'ถึง TP1', 'เฉลี่ย'].map(t => el('th', {}, t))), G.map(([n, L]) => { const s = net(L, 'r1'); return el('tr', {}, el('td', {}, n), el('td', {}, num(L.length)), el('td', {}, L.length ? pct(hit1(L)) : '–'), el('td', { class: s.avg < 0 ? 'down' : 'up' }, L.length ? sg(s.avg) + 'R' : '–')); })), el('div', { style: 'margin-top:12px' }, spreadBox('spread3'))),
-    el('section', {}, h3('ทดสอบยังไง'), sm('ตั้งออเดอร์รอที่จุดเข้า ไม่ถึงใน 36 แท่งให้ยกเลิก แท่งเดียวโดนทั้ง SL และ TP นับว่าโดน SL ก่อน ถือไม่เกิน 288 แท่ง ทีละหนึ่งไม้ หักเฉพาะสเปรด ยังไม่รวมสว็อปและราคาคลาด AI เห็นเฉพาะแท่งที่ผ่านมาแล้ว ณ เวลานั้น'))];
+    el('section', {}, h3('ทดสอบยังไง'), sm(`หน้านี้นับจากราคาของ${App.sym().name}ชุดที่เปิดอยู่ แผนตามแรงเข้าที่ราคาปิดของแท่ง แผนรอย่อตั้งออเดอร์รอไว้ ไม่ถึงใน ${E.WAIT} แท่งให้ยกเลิก แท่งเดียวโดนทั้ง SL และ TP นับว่าโดน SL ก่อน ถือไม่เกิน ${E.HOLD} แท่ง ทีละหนึ่งไม้ หักเฉพาะสเปรด ยังไม่รวมสว็อปและราคาคลาด AI เห็นเฉพาะแท่งที่ผ่านมาแล้ว ณ เวลานั้น`))];
 }
 
 /* ---------- ฝึกทายทาง ---------- */
@@ -390,7 +424,7 @@ function match() {
 
 /* ---------- คีย์ลัดบนคอม ---------- */
 const keys = () => { const T = R => el('table', { class: 'keys' }, R.map(([k, t]) => el('tr', {}, el('td', {}, k.map(x => el('kbd', {}, x))), el('td', {}, t))));
-  return [el('section', {}, h3('แป้นพิมพ์'), T([[['A'], 'AI วิเคราะห์'], [['W'], 'นับคลื่น'], [['B'], 'ไม้ใหญ่'], [['I'], 'อินดิเคเตอร์'], [['L'], 'AI Lab'], [['1–7'], 'เลือกขนาดแท่งจากซ้ายไปขวา'], [['S'], 'สลับทองกับ BTC'], [['P'], 'ซ่อนหรือแสดงแผงขวา'], [['R'], 'เปิดหรือปิดแถบย้อนเวลา'], [['เว้นวรรค'], 'เล่นหรือหยุดย้อนเวลา'], [['←', '→'], 'ทีละแท่งเมื่อเปิดแถบย้อนเวลา นอกนั้นเลื่อนกราฟ'], [['End'], 'ไปแท่งล่าสุด'], [['+', '−'], 'ซูมเข้าออก'], [['0'], 'จัดกราฟให้พอดี'], [['Delete'], 'ล้างเส้นที่ AI วาด']]), sm('ใช้ได้ทั้งตอนเปิดแป้นไทยและอังกฤษ')),
+  return [el('section', {}, h3('แป้นพิมพ์'), T([[['A'], 'AI วิเคราะห์'], [['W'], 'นับคลื่น'], [['B'], 'ไม้ใหญ่'], [['I'], 'อินดิเคเตอร์'], [['M'], 'เปิดหรือปิด RSI'], [['L'], 'AI Lab'], [['1–7'], 'เลือกขนาดแท่งจากซ้ายไปขวา'], [['S'], 'สลับทองกับ BTC'], [['P'], 'ซ่อนหรือแสดงแผงขวา'], [['R'], 'เปิดหรือปิดแถบย้อนเวลา'], [['เว้นวรรค'], 'เล่นหรือหยุดย้อนเวลา'], [['←', '→'], 'ทีละแท่งเมื่อเปิดแถบย้อนเวลา นอกนั้นเลื่อนกราฟ'], [['End'], 'ไปแท่งล่าสุด'], [['+', '−'], 'ซูมเข้าออก'], [['0'], 'จัดกราฟให้พอดี'], [['Delete'], 'ล้างเส้นที่ AI วาด']]), sm('ใช้ได้ทั้งตอนเปิดแป้นไทยและอังกฤษ')),
     el('section', {}, h3('เมาส์'), T([[['ล้อ'], 'ซูมตรงจุดที่ชี้'], [['ลาก'], 'เลื่อนกราฟ'], [['ลากแกนราคา'], 'ยืดหรือหดแนวตั้ง'], [['คลิกป้าย'], 'อ่านคำอธิบายของป้ายนั้น'], [['ดับเบิลคลิก'], 'จัดกราฟให้พอดี']]))]; };
 
 /* ---------- เปิดไฟล์ CSV ---------- */
@@ -427,16 +461,17 @@ const csvView = () => [el('section', {}, P('เลือกไฟล์ราค
 /* ---------- ที่มาและข้อจำกัด ---------- */
 const about = () => { const D = App.DB.xau && App.DB.xau.base.D, last = D ? D.t[D.n - 1] + 300 : 0, th = t => App.when(t, 0, 7);
   const src = App.line && App.line.src, off = Live.state === 'off';
-  return [Live.can ? el('section', {}, h3('ราคาสด'), P(src ? `มาจาก ${src.name} (${src.code.xau} กับ ${src.code.btc}) ส่งตรงมาที่เครื่องคุณ แท่งที่ยังไม่ปิดจะขยับตามราคา ส่วน AI ใช้เฉพาะแท่งที่ปิดแล้ว` : off ? 'ตอนนี้ต่อไม่ได้ ราคาที่เห็นเป็นราคาย้อนหลัง บางเครือข่ายปิดกั้น Binance ลองเปลี่ยนไปใช้เน็ตอื่น' : 'กำลังต่อ'), src && src.id === 'spot' ? P('Binance Futures ต่อไม่ได้ จึงใช้ PAXG ซึ่งเป็นเหรียญที่อิงราคาทองคำแทน') : '', off ? btn('ลองต่ออีกครั้ง', App.goLive, 1) : '') : '', el('section', {}, h3(Live.can ? 'ราคาย้อนหลัง' : 'ราคา'), Live.can ? P('เป็นราคาซื้อขายจริงบน Binance เช่นกัน ส่วนสถิติ 12 เดือนคิดจากสัญญา Futures XAUUSDT กับ BTCUSDT ตั้งแต่ 11 ธ.ค. 2025 ถึง 25 ธ.ค. 2026') : P(`ราคาซื้อขายจริงของ XAUUSDT และ BTCUSDT สัญญา Futures บน Binance จากไฟล์ประวัติที่ Binance เปิดให้ดาวน์โหลด แท่งล่าสุดปิดเมื่อ ${D ? th(last) : ''} น. เวลาไทย ปี 2026`), P('ราคาจะไม่เท่าโบรกเกอร์ของคุณเป๊ะ ทองบน Binance ช่วงนั้นสูงกว่าราคาในคลิปราว 6 ดอลลาร์' + (Live.can ? ' ปรับให้ตรงได้ที่เมนู "ปรับราคาให้ตรงโบรก"' : '')), Live.can ? '' : P('ไม่มีราคาสด เพราะหน้าที่เปิดใน Claude ต่อออกไปดึงราคาข้างนอกไม่ได้')),
+  return [Live.can ? el('section', {}, h3('ราคาสด'), P(src ? `มาจาก ${src.name} (${src.code.xau} กับ ${src.code.btc}) ส่งตรงมาที่เครื่องคุณ แท่งที่ยังไม่ปิดจะขยับตามราคา ส่วน AI ใช้เฉพาะแท่งที่ปิดแล้ว` : off ? 'ตอนนี้ต่อไม่ได้ ราคาที่เห็นเป็นราคาย้อนหลัง บางเครือข่ายปิดกั้น Binance ลองเปลี่ยนไปใช้เน็ตอื่น' : 'กำลังต่อ'), src && src.id === 'spot' ? P('Binance Futures ต่อไม่ได้ จึงใช้ PAXG ซึ่งเป็นเหรียญที่อิงราคาทองคำแทน') : '', off ? btn('ลองต่ออีกครั้ง', App.goLive, 1) : '') : '', el('section', {}, h3(Live.can ? 'ราคาย้อนหลัง' : 'ราคา'), Live.can ? P('เป็นราคาซื้อขายจริงบน Binance เช่นกัน') : P(`ราคาซื้อขายจริงของ XAUUSDT และ BTCUSDT สัญญา Futures บน Binance จากไฟล์ประวัติที่ Binance เปิดให้ดาวน์โหลด แท่งล่าสุดปิดเมื่อ ${D ? th(last) : ''} น. เวลาไทย ปี 2026`), P('ราคาจะไม่เท่าโบรกเกอร์ของคุณเป๊ะ ทองบน Binance ช่วงนั้นสูงกว่าราคาในคลิปราว 6 ดอลลาร์' + (Live.can ? ' ปรับให้ตรงได้ที่เมนู "ปรับราคาให้ตรงโบรก"' : '')), Live.can ? '' : P('ไม่มีราคาสด เพราะหน้าที่เปิดใน Claude ต่อออกไปดึงราคาข้างนอกไม่ได้')),
     el('section', {}, h3('AI ตัวไหนทำอะไร'), P('ทีมที่วิ่งวาดบนกราฟใช้กติกาคงที่ คำนวณในเครื่องคุณ ไม่ใช้เครดิต กราฟเดียวกันได้ผลเดิมทุกครั้ง และไม่รู้ข่าว'), P('เปิดหน้ามาจะวิเคราะห์ให้หนึ่งครั้ง หลังจากนั้นวิเคราะห์ใหม่เมื่อกดปุ่ม หรือเปลี่ยนสินทรัพย์กับขนาดแท่ง'), sample ? P('ปุ่ม "ให้ Claude อ่าน" คือ Claude จริงที่อ่านตัวเลขเหล่านั้นแล้วอาจเห็นต่างได้ ใช้โควตา Claude ของคุณครั้งละหนึ่งคำขอ') : ''),
-    el('section', {}, h3('กติกาหลัก'), el('dl', {}, [['ATR', 'ความกว้างเฉลี่ยของแท่ง แบบ Wilder 14 แท่ง แต่ไม่ให้ต่ำกว่า 80% ของค่าเฉลี่ย 240 แท่ง กันสัญญาณหลอกตอนตลาดเงียบ'], ['สวิง', 'ราคาต้องย้อนกลับเกิน 2.4 เท่าของ ATR หรือผ่านสวิงก่อนหน้า จึงนับเป็นยอดหรือก้น'], ['BOS CHoCH', 'ต้องปิดแท่งเลยสวิง ไส้เลยไปเฉยๆ ไม่นับ'], ['กวาด', 'ไส้เลยสวิงไปแล้วปิดกลับมาภายในสามแท่ง'], ['โซน', 'แท่งสุดท้ายก่อนราคาพุ่งออกเกิน 2 ATR'], ['FVG', 'ช่องว่างสามแท่งที่กว้างอย่างน้อย 0.25 ATR และแท่งกลางพุ่งไปทางเดียวกัน'], ['Fibo', 'ขาล่าสุดที่ยาวตั้งแต่ 7 ATR'], ['ฉากทัศน์', 'ด่านแรกคือแนวที่ใกล้ที่สุดซึ่งห่างราคาตั้งแต่ 1.5 ATR นับรวมสูงกับต่ำของช่วงก่อนหน้า'], ['Elliott', 'วัดความยาวคลื่นเป็นเปอร์เซ็นต์ ไม่นับแบบพิเศษ เช่น คลื่น 5 ที่ไปไม่ถึงยอดคลื่น 3'], ['จุดเข้า', 'กลางโซน หรือกึ่งกลางของ FVG ทั้งช่อง ห่างราคาไม่เกิน 4 ATR'], ['SL', 'พ้นขอบโซนครึ่ง ATR หรือหลังสวิงที่ใกล้สุด'], ['TP', 'TP1 คือ 2 เท่าของ SL ส่วน TP2 คือสภาพคล่องฝั่งตรงข้าม']].map(([a, b]) => [el('dt', {}, a), el('dd', {}, b)]))),
+    el('section', {}, h3('กติกาหลัก'), el('dl', {}, [['ATR', 'ความกว้างเฉลี่ยของแท่ง แบบ Wilder 14 แท่ง แต่ไม่ให้ต่ำกว่า 80% ของค่าเฉลี่ย 240 แท่ง กันสัญญาณหลอกตอนตลาดเงียบ'], ['สวิง', 'ราคาต้องย้อนกลับเกิน 2.4 เท่าของ ATR หรือผ่านสวิงก่อนหน้า จึงนับเป็นยอดหรือก้น'], ['BOS CHoCH', 'ต้องปิดแท่งเลยสวิง ไส้เลยไปเฉยๆ ไม่นับ'], ['กวาด', 'ไส้เลยสวิงไปแล้วปิดกลับมาภายในสามแท่ง'], ['โซน', 'แท่งสุดท้ายก่อนราคาพุ่งออกเกิน 2 ATR'], ['FVG', 'ช่องว่างสามแท่งที่กว้างอย่างน้อย 0.25 ATR และแท่งกลางพุ่งไปทางเดียวกัน'], ['Fibo', 'ขาล่าสุดที่ยาวตั้งแต่ 7 ATR'], ['ฉากทัศน์', 'ด่านแรกคือแนวที่ใกล้ที่สุดซึ่งห่างราคาตั้งแต่ 1.5 ATR นับรวมสูงกับต่ำของช่วงก่อนหน้า'], ['Elliott', 'วัดความยาวคลื่นเป็นเปอร์เซ็นต์ ไม่นับแบบพิเศษ เช่น คลื่น 5 ที่ไปไม่ถึงยอดคลื่น 3'], ['RSI', 'แบบ Wilder 14 แท่ง คิดจากราคาปิด ค่าของกรอบเวลาใหญ่ใช้เฉพาะแท่งใหญ่ที่ปิดแล้ว'], ['แผนตามแรง', `แท่งปิดที่ RSI ${E.RSI.top} ขึ้นไปให้ซื้อ ${E.RSI.low} ลงมาให้ขาย เข้าที่ราคาปิด SL ห่าง 2 ATR เป้า 2 และ 3 เท่า มาก่อนแผนรอย่อเสมอ`], ['แผนรอย่อ', `รอที่กลางโซน หรือกึ่งกลางของ FVG ทั้งช่อง ห่างราคาไม่เกิน 4 ATR ต้องผ่าน ${E.MIN_SCORE} จาก 8 ข้อ SL พ้นขอบโซนครึ่ง ATR หรือหลังสวิงที่ใกล้สุด TP1 คือ 2 เท่าของ SL ส่วน TP2 คือสภาพคล่องฝั่งตรงข้าม`]].map(([a, b]) => [el('dt', {}, a), el('dd', {}, b)]))),
+    el('section', {}, h3('กฎแผนเลือกมายังไง'), P('เทียบหลายสูตรบนราคาจริงของ BTC ETH และทองปี 2012–2023 แล้วล็อกกฎไว้ ก่อนเปิดดูผลบนปี 2024–2026 ครั้งเดียว ตัวเลขในหน้าแผนคือผลสอบชุดนั้น'), P('แผนตามแรงได้กำไรชัดที่แท่ง 1 ชั่วโมง ส่วนแท่ง 15 นาที 4 ชั่วโมง และ 1 วันได้กำไรแต่ยังไม่ชัดว่าไม่ใช่โชค แผนรอย่อได้กำไรแค่ที่แท่ง 15 นาทีและยังไม่ชัด ขนาดอื่นแยกไม่ออกจากการเดาสุ่ม แท่ง 1 กับ 5 นาทีไม่มีแผนไหนชนะสเปรด')),
     el('section', {}, h3('วันและสัปดาห์'), P('AI ใช้เฉพาะแท่งที่ปิดแล้วทุกกรอบเวลา กราฟวันจึงวิเคราะห์ถึงวันก่อน และกราฟสัปดาห์ถึงสัปดาห์ก่อน แท่งที่ยังไม่ปิดมีไว้ให้ดูเท่านั้น'),
       P('แท่งวันเริ่ม 07:00 น. ไทย และแท่งสัปดาห์เริ่มวันจันทร์ เหมือนของ Binance ส่วนเส้นวันบนกราฟเล็กเลือกตัดตามนิวยอร์กแบบโบรก MT4 MT5 ได้'),
       P('แนวของวันก่อนหน้าในกราฟทองข้ามเสาร์ อาทิตย์ คริสต์มาส ปีใหม่ และ Good Friday เพราะตลาดทองหลักปิด ราคาวันนั้นมาจากคนเทรดน้อยมาก'),
       P('ใต้ตารางแนวมีจำนวนครั้งที่ราคาผ่านเส้นแล้วปิดอยู่นอกเส้นได้จริง นับจากทุกแท่งที่ปิดแล้ว ถ้าราคาเดินแบบสุ่มจะได้ราว 50%'),
       P(App.DB.xau && App.DB.xau.day && App.DB.xau.day.src === 'spot' ? 'แท่งวันของทองตอนนี้มาจาก PAXG ซึ่งเคยมีไส้ที่ราคาทองจริงไม่ได้ไปถึง เช่น 13 เม.ย. 2024 ขึ้นไป 3,295 และ 10 ต.ค. 2025 ลงไป 3,600' : 'แท่งวันของทองมีตั้งแต่ 15 ธ.ค. 2025 เพราะ XAUUSDT เพิ่งเปิดซื้อขาย กราฟสัปดาห์ของทองจึงยังสั้น ส่วน BTC มีตั้งแต่ ม.ค. 2020')),
-    el('section', {}, h3('ใช้ยังไงให้ปลอดภัย'), P('ผลย้อนหลังไม่รับประกันอนาคต และผลย้อนหลังของแผนแบบนี้เองก็ยังไม่ดีพอให้ทำตาม ใช้ฝึกอ่านกราฟและคุมความเสี่ยง ไม่ใช่คำแนะนำให้ซื้อหรือขาย'))]; };
+    el('section', {}, h3('ใช้ยังไงให้ปลอดภัย'), P('ผลย้อนหลังไม่รับประกันอนาคต แม้แผนที่ดีที่สุดก็ยังโดน SL มากกว่าถึงเป้า ใช้ฝึกอ่านกราฟและคุมความเสี่ยง ไม่ใช่คำแนะนำให้ซื้อหรือขาย'))]; };
 
 const TITLE = { plan: 'AI วิเคราะห์', wave: 'นับคลื่น Elliott', ind: 'อินดิเคเตอร์', lab: 'AI Lab' }, VIEW = { plan, wave, ind, lab, fork, twin, heat, bt, quiz, lot, match, keys, csv: csvView, about };
-window.Panel = { LAB, words, team, said, fate, readCsv, csv, findClaude, title: v => TITLE[v] || (MENU.find(m => m[0] === v) || [0, ''])[1], view: v => VIEW[v]() };
+window.Panel = { LAB, words, team, chance, said, fate, readCsv, csv, findClaude, title: v => TITLE[v] || (MENU.find(m => m[0] === v) || [0, ''])[1], view: v => VIEW[v]() };
 })();

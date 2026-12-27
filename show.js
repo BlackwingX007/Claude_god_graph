@@ -10,7 +10,7 @@ const TEAM = {
   swing: { name: 'สวิง', col: '#c9ef52' }, liq: { name: 'สภาพคล่อง', col: '#62c6ff' }, zone: { name: 'โซน', col: '#ff9f4d' },
   gap: { name: 'ช่องว่าง', col: '#b1a0ff' }, fibo: { name: 'ฟีโบ', col: '#ffd45e' }, trend: { name: 'เส้นเทรนด์', col: '#62e6da' },
   plan: { name: 'วางแผน', col: '#ff83b3' }, wave: { name: 'นับคลื่น', col: '#c9ef52' }, twin: { name: 'เทียบอดีต', col: '#b1a0ff' }, fork: { name: 'ฉากทัศน์', col: '#ff9f4d' },
-  time: { name: 'ไทม์ไลน์', col: '#a9bdd6' }, claude: { name: 'Claude', col: '#f4ead2' }
+  time: { name: 'ไทม์ไลน์', col: '#a9bdd6' }, rsi: { name: 'RSI', col: COL.rsi }, claude: { name: 'Claude', col: '#f4ead2' }
 };
 
 /* ---------- ตัวละคร: แว่นขยายมีชีวิต รูปทรงบอกหน้าที่ ---------- */
@@ -24,6 +24,7 @@ const SHAPE = {                                                  // วาดท
   plan(c) { c.arc(0, 0.04, 0.82, 0, TAU); c.moveTo(-0.8, -0.1); c.lineTo(-0.74, -1.06); c.lineTo(-0.16, -0.72); c.moveTo(0.16, -0.72); c.lineTo(0.74, -1.06); c.lineTo(0.8, -0.1); },
   wave(c) { c.moveTo(-0.84, 0.8); c.lineTo(-0.84, -0.5); c.lineTo(-0.56, -1.02); c.lineTo(-0.28, -0.56); c.lineTo(0, -1.18); c.lineTo(0.28, -0.56); c.lineTo(0.56, -1.02); c.lineTo(0.84, -0.5); c.lineTo(0.84, 0.8); c.closePath(); },
   time(c) { rr2(c, -0.84, -1.12, 1.68, 0.3, 0.13); c.moveTo(-0.7, -0.86); c.lineTo(0.7, -0.86); c.bezierCurveTo(0.7, -0.3, 0.5, -0.02, 0.34, 0.1); c.bezierCurveTo(0.5, 0.2, 0.7, 0.42, 0.7, 0.84); c.lineTo(-0.7, 0.84); c.bezierCurveTo(-0.7, 0.42, -0.5, 0.2, -0.34, 0.1); c.bezierCurveTo(-0.5, -0.02, -0.7, -0.3, -0.7, -0.86); rr2(c, -0.84, 0.8, 1.68, 0.3, 0.13); },
+  rsi(c) { c.moveTo(-0.2, -1); c.quadraticCurveTo(0, -1.2, 0.2, -1); c.lineTo(1, -0.2); c.quadraticCurveTo(1.2, 0, 1, 0.2); c.lineTo(0.2, 1); c.quadraticCurveTo(0, 1.2, -0.2, 1); c.lineTo(-1, 0.2); c.quadraticCurveTo(-1.2, 0, -1, -0.2); c.closePath(); },
   claude(c) { for (let i = 0; i < 16; i++) { const a = i / 16 * TAU, r = i % 2 ? 0.62 : 1.05; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); } c.closePath(); }
 };
 SHAPE.twin = SHAPE.gap; SHAPE.fork = SHAPE.trend;
@@ -93,6 +94,7 @@ class Show {
     }
     this.layout(c, ch, tags);
     if (this.orb && T < this.W0 + BURST) this.drawOrb(c, ch, T, t);
+    c.restore(); c.save(); c.beginPath(); c.rect(0, 0, ch.pw, ch.foot); c.clip();
     const crewOn = this.drawCrew(c, ch, T, w, t);
     c.restore();
     if (this.done && w >= this.last) { const f = this.done; this.done = null; f(); }
@@ -170,7 +172,7 @@ class Show {
         if (over > 0) { cur = 1 - clamp(over / 260, 0, 1); a = 1 - clamp((over - 2000) / 600, 0, 1); }
       }
       if (this.focus && this.focus !== g.id) a *= 0.2;
-      x = clamp(x, 10, ch.pw - 12); y = clamp(y, 12, ch.ph - 8);
+      x = clamp(x, 10, ch.pw - 12); y = clamp(y, 12, (g.id === 'rsi' ? ch.foot : ch.ph) - 8);
       const col = TEAM[g.id].col;
       if (cur > 0.02 && w > go) {
         g.tail.push([x, y]); if (g.tail.length > 11) g.tail.shift();
@@ -288,8 +290,13 @@ const Build = {
       if (H.length) I.push({ ag: 'time', at: 960, ms: 700, cur: k => [mix(o.from, R1, k), H[0].p], draw: (c, h, k) => levels(X).forEach(q => levelLine(c, h, q, k)), pills: h => levelPills(h, X, tx) });
     }
     const T = r.line; if (T) I.push({ ag: 'trend', at: 1050, ms: 720, say: 'trend', cur: k => { const i = mix(T.a.i, e + 8, k); return [i, T.at(i)]; }, draw: (c, h, k) => { const i = mix(T.a.i, e + 14, k); c.beginPath(); c.moveTo(h.X(T.a.i), h.Y(T.a.p)); c.lineTo(h.X(i), h.Y(T.at(i))); glow(c, COL.aqua, 1.6, 0.9); dot(c, h.X(T.a.i), h.Y(T.a.p), 2.3, COL.aqua); dot(c, h.X(T.b.i), h.Y(T.b.p), 2.3, COL.aqua); } });
+    const Q = r.rsi, H = Q && Q.hot && Q.hot.i >= o.from - 2 ? Q.hot : null, i0 = H ? H.i : Math.max(o.from, e - 24); if (Q) {      // เปิดช่อง RSI อยู่: ไล่ตามเส้นในช่องนั้น · ปิดอยู่: ชี้ที่แท่งสุดขั้วล่าสุด
+      const top = i => { const j = clamp(Math.round(i), 0, e); return H ? H.s > 0 ? D.h[H.i] : D.l[H.i] : D.c[j]; };
+      I.push({ ag: 'rsi', at: 1600, ms: 620, say: 'rsi', lin: true, cur: k => { const i = mix(i0, n0, ease(k)), v = ch.ph < ch.foot ? ch.rsiAt(Math.round(i)) : NaN; return isNaN(v) ? [H ? H.i : i, top(i)] : [i, ch.P(ch.R(v))]; }, draw: () => {},
+        pills: h => H ? [{ word: [['peak', { s: H.s, v: H.v, t: D.t[H.i] }]], x: h.X(H.i), y: h.Y(H.s > 0 ? D.h[H.i] : D.l[H.i]) - H.s * 26, text: `RSI ${H.v.toFixed(0)}`, fg: COL.rsi, line: COL.rsi, size: 10.5, pri: 2.5, k: 0.1 }] : [] });
+    }
     if (p) Build.plan(I, r, p, o, 2350);
-    else I.push({ ag: 'plan', at: 1900, ms: 420, say: 'plan', cur: () => [n0 + 1, c0], draw: (c, h) => dot(c, h.X(n0), h.Y(c0), 3.4, TEAM.plan.col), pills: h => [{ word: [['wait', { a: r.gone ? 'รอแท่งนี้ปิด' : 'ยังไม่เข้าเงื่อนไข', gone: !!r.gone }]], x: h.X(n0) + 10, y: h.Y(c0), text: big ? r.gone ? 'แผนถูกแตะไปแล้ว รอแท่งนี้ปิด' : 'ยังไม่เข้าเงื่อนไข รอก่อน' : r.gone ? 'รอแท่งนี้ปิด' : 'ยังไม่เข้าเกณฑ์', bg: '#f4ead2', fg: '#16130b', size: 13, align: 'left', pri: 10 }] });
+    else I.push({ ag: 'plan', at: 2300, ms: 420, say: 'plan', cur: () => [n0 + 1, c0], draw: (c, h) => dot(c, h.X(n0), h.Y(c0), 3.4, TEAM.plan.col), pills: h => [{ word: [['wait', { a: r.gone ? 'รอแท่งนี้ปิด' : 'ยังไม่ผ่านเกณฑ์', gone: !!r.gone }]], x: h.X(n0) + 10, y: h.Y(c0), text: big ? r.gone ? `${{ ran: 'ราคาวิ่งไปแล้ว', hit: 'แผนถูกแตะไปแล้ว', sl: 'แผนโดน SL ไปแล้ว' }[r.gone.how]} รอแท่งนี้ปิด` : 'ยังไม่มีแผนที่ผ่านเกณฑ์' : r.gone ? 'รอแท่งนี้ปิด' : 'ยังไม่ผ่านเกณฑ์', bg: '#f4ead2', fg: '#16130b', size: 13, align: 'left', pri: 10 }] });
     I.pick = { sup, dem, gd, gu, ssl: pickL(r.liq.ssl, -1), bsl: pickL(r.liq.bsl, 1) };       // ให้ข้อความในแผงพูดถึงชิ้นเดียวกับที่วาด
     return I;
   },
@@ -298,11 +305,12 @@ const Build = {
     const e = r.end, x0 = e + 1.6, x1 = e + o.fut - 2.5, up = p.s > 0, G = COL.up, Rd = COL.down, tx = o.tx;
     const box = (c, h, a, b, k, col, strong) => { const xa = h.X(x0), xb = h.X(x1), ya = h.Y(a), yb = h.Y(mix(a, b, k)), g = c.createLinearGradient(0, ya, 0, h.Y(b)); g.addColorStop(0, rgba(col, 0.1)); g.addColorStop(1, rgba(col, strong)); c.fillStyle = g; c.fillRect(xa, Math.min(ya, yb), xb - xa, Math.abs(yb - ya)); c.strokeStyle = rgba(col, 0.5); c.lineWidth = 1; c.strokeRect(xa, Math.min(ya, yb), xb - xa, Math.abs(yb - ya)); c.fillStyle = rgba(col, k); c.fillRect(xa, yb - 1, xb - xa, 2); };
     const far = h => h.X(x1) - 5, inside = Math.abs(p.tp1 - p.entry) < Math.abs(p.tp2 - p.entry) * 0.94;
-    I.push({ ag: 'plan', at: t0, ms: 340, say: 'plan', cur: k => [mix(x0, x1, k), p.entry], draw: (c, h, k) => hline(c, h, x0, mix(x0, x1, k), p.entry, '#ffffff', { w: 2 }), pills: h => [{ word: [['Entry', { p: p.entry }]], x: far(h), y: h.Y(p.entry), text: 'Entry ' + tx(p.entry), fg: '#fff', line: '#fff', align: 'right', pri: 9 }] });
-    I.push({ ag: 'plan', at: t0 + 430, ms: 360, cur: k => [x1, mix(p.entry, p.sl, k)], draw: (c, h, k) => box(c, h, p.entry, p.sl, k, Rd, 0.6), pills: h => [{ word: [['SL', { p: p.sl }]], x: far(h), y: h.Y(p.sl) + (up ? 1 : -1) * 2, text: 'SL ' + tx(p.sl), fg: COL.downInk, line: Rd, align: 'right', pri: 8.6, [up ? 'lo' : 'hi']: h.Y(p.entry) + (up ? 10 : -10) }] });
+    I.push({ ag: 'plan', at: t0, ms: 340, say: 'plan', cur: k => [mix(x0, x1, k), p.entry], draw: (c, h, k) => hline(c, h, x0, mix(x0, x1, k), p.entry, '#ffffff', { w: 2 }), pills: h => [{ word: [['Entry', { p: p.entry, plan: p }]], x: far(h), y: h.Y(p.entry), text: 'Entry ' + tx(p.entry), fg: '#fff', line: '#fff', align: 'right', pri: 9 }] });
+    I.push({ ag: 'plan', at: t0 + 430, ms: 360, cur: k => [x1, mix(p.entry, p.sl, k)], draw: (c, h, k) => box(c, h, p.entry, p.sl, k, Rd, 0.6), pills: h => [{ word: [['SL', { p: p.sl, plan: p }]], x: far(h), y: h.Y(p.sl) + (up ? 1 : -1) * 2, text: 'SL ' + tx(p.sl), fg: COL.downInk, line: Rd, align: 'right', pri: 8.6, [up ? 'lo' : 'hi']: h.Y(p.entry) + (up ? 10 : -10) }] });
     I.push({ ag: 'plan', at: t0 + 880, ms: 520, cur: k => [x1, mix(p.entry, p.tp2, k)], draw: (c, h, k) => { box(c, h, p.entry, p.tp2, k, G, 0.5); if (inside && k > 0.5) { c.globalAlpha *= (k - 0.5) * 2; const y = Math.round(h.Y(p.tp1)) + 0.5; c.setLineDash([5, 4]); c.strokeStyle = COL.upInk; c.lineWidth = 1.5; c.beginPath(); c.moveTo(h.X(x0), y); c.lineTo(h.X(x1), y); c.stroke(); c.setLineDash([]); } },
-      pills: h => [{ word: [[inside ? 'TP2' : 'TP', { p: p.tp2, k: p.tpk }]], x: far(h), y: h.Y(p.tp2), text: (inside ? 'TP2 ' : 'TP ') + tx(p.tp2), fg: COL.upInk, line: G, align: 'right', pri: 8, [up ? 'hi' : 'lo']: h.Y(p.entry) + (up ? -10 : 10) }].concat(inside ? [{ word: [['TP1', { p: p.tp1 }]], x: far(h), y: h.Y(p.tp1), text: 'TP1 ' + tx(p.tp1), fg: COL.upInk, line: rgba(G, 0.7), align: 'right', pri: 7, [up ? 'hi' : 'lo']: h.Y(p.entry) + (up ? -10 : 10) }] : []) });
-    const w = x1 - x0, P = [o.now ? [e + 1, o.now.c] : [e + 0.6, r.c], [x0 + w * 0.3, p.entry], [x0 + w * (o.wide ? 0.6 : 0.52), p.tp2 - p.s * Math.abs(p.tp2 - p.entry) * 0.03]];
+      pills: h => [{ word: [[inside ? 'TP2' : 'TP', { p: p.tp2, k: p.tpk, now: p.now }]], x: far(h), y: h.Y(p.tp2), text: (inside ? 'TP2 ' : 'TP ') + tx(p.tp2), fg: COL.upInk, line: G, align: 'right', pri: 8, [up ? 'hi' : 'lo']: h.Y(p.entry) + (up ? -10 : 10) }].concat(inside ? [{ word: [['TP1', { p: p.tp1 }]], x: far(h), y: h.Y(p.tp1), text: 'TP1 ' + tx(p.tp1), fg: COL.upInk, line: rgba(G, 0.7), align: 'right', pri: 7, [up ? 'hi' : 'lo']: h.Y(p.entry) + (up ? -10 : 10) }] : []) });
+    const w = x1 - x0, c0 = o.now ? o.now.c : r.c, P = [[o.now ? e + 1 : e + 0.6, c0], p.now ? [x0 + w * 0.3, mix(c0, p.tp2, 0.4)] : [x0 + w * 0.3, p.entry],      // แผนตามแรงเข้าเลย เส้นจึงไม่แวะที่จุดเข้า
+      [x0 + w * (o.wide ? 0.6 : 0.52), p.tp2 - p.s * Math.abs(p.tp2 - p.entry) * 0.03]];
     let R = null; I.push({ ag: 'plan', at: t0 + 1500, ms: 780, cur: k => { const a = P[0], b = P[1], d = P[2]; return k < 0.4 ? [mix(a[0], b[0], k / 0.4), mix(a[1], b[1], out(k / 0.4))] : [mix(b[0], d[0], (k - 0.4) / 0.6), mix(b[1], d[1], Math.pow((k - 0.4) / 0.6, 1.5))]; },
       draw: (c, h, k) => { R = curve(h, P); arrow(c, R, k, '#ffffff', '#4df0b0', 2.4); }, pills: h => [{ word: [[up ? 'LONG' : 'SHORT', { rr: p.rr }]], x: h.X(x0) + 2, y: h.Y(p.sl) + (up ? 18 : -18), text: (up ? '▲ LONG' : '▼ SHORT') + ' 1:' + p.rr.toFixed(1), bg: up ? '#22b581' : '#e23a4b', fg: '#fff', align: 'left', k: 0.8, pri: 8.3, [up ? 'lo' : 'hi']: h.Y(p.sl) + (up ? -4 : 4) }] });
   },

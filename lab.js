@@ -199,9 +199,9 @@ E.grid = function (K, trades) {
     let s = 0, w = 0, n = 0, v = 0;
     for (const x of trades) {
       const a = K.A[x.i], risk = sl * a, S = x.entry - x.s * risk, T = x.entry + x.s * tp * a; let r = null;
-      for (let j = x.fill, m = Math.min(D.n - 1, x.fill + 288); j <= m; j++) {
+      for (let j = x.fill, m = Math.min(D.n - 1, x.fill + E.HOLD); j <= m; j++) {
         if (x.s > 0 ? D.l[j] <= S : D.h[j] >= S) { r = -1; break; }
-        if (j > x.fill && (x.s > 0 ? D.h[j] >= T : D.l[j] <= T)) { r = tp / sl; w++; break; }
+        if ((j > x.fill || x.now) && (x.s > 0 ? D.h[j] >= T : D.l[j] <= T)) { r = tp / sl; w++; break; }
         if (j === m) r = (D.c[j] - x.entry) * x.s / risk;
       }
       if (r != null) { s += r; v += 1 / risk; n++; }
@@ -275,8 +275,8 @@ E.cuts = function (D, step, a, z, u, cal) {
 
 // งานคำนวณชุดใหญ่ชุดเดียวจบ: ใช้ทั้งในหน้าเว็บและใน worker.js
 E.study = function (K, progress) {
-  const T = E.backtest(K, { cost: 0, progress });
-  return { T, grid: E.grid(K, T), from: K.D.t[0], to: K.D.t[K.D.n - 1] };
+  const T = E.backtest(K, { cost: 0, progress }), n = K.D.n;
+  return { T, grid: E.grid(K, T), from: K.D.t[Math.min(E.start(n), n - 1)], to: K.D.t[n - 1] };      // from to = ช่วงที่นับไม้จริง
 };
 
 if (typeof module !== 'undefined') module.exports = E;
