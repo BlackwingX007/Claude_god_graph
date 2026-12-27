@@ -127,7 +127,7 @@ async function year(say) {                                     // ทั้ง�
   d.year[tf] = await new Promise(ok => {
     const local = () => setTimeout(() => ok(E.study(E.prepare(tf === 300 ? d.all : E.resample(d.all, tf)))), 30);
     try {
-      const w = new Worker('worker.js?v=d9bd335c'); w.onerror = () => { w.terminate(); local(); };
+      const w = new Worker('worker.js?v=42c68155'); w.onerror = () => { w.terminate(); local(); };
       w.onmessage = e => { if (e.data.done) { w.terminate(); ok(e.data.done); } else say(`ทดสอบไปแล้ว ${Math.round(e.data.p * 100)}%`); };
       w.postMessage({ id: 1, D: d.all, sec: tf, step: 300 });
     } catch (e) { local(); }
