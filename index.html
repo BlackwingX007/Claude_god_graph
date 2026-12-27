@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>ส่องกราฟ AI</title>
-<meta name="description" content="กราฟทองคำกับบิตคอยน์ราคาสด มีทีม AI ตัวเล็กวิ่งวาดสวิง สภาพคล่อง โซน FVG RSI และแผนเข้า SL TP ให้ดูบนกราฟ พร้อมเรดาร์หาแผนทุกกราฟและปฏิทินข่าวแรง ใช้ฝึกอ่านกราฟ ไม่ใช่คำแนะนำการลงทุน">
+<meta name="description" content="กราฟราคาสดของทองคำ คริปโต 64 เหรียญ และหุ้นสหรัฐ มีทีม AI ตัวเล็กวิ่งวาดสวิง สภาพคล่อง โซน FVG RSI และแผนเข้า SL TP ให้ดูบนกราฟ พร้อมเรดาร์หาแผนจากตัวที่ติดดาวและปฏิทินข่าวแรง ใช้ฝึกอ่านกราฟ ไม่ใช่คำแนะนำการลงทุน">
 <meta property="og:title" content="ส่องกราฟ AI">
-<meta property="og:description" content="กราฟทองคำกับบิตคอยน์ราคาสด มีทีม AI ตัวเล็กวิ่งวาดสวิง สภาพคล่อง โซน FVG RSI และแผนเข้า SL TP ให้ดูบนกราฟ พร้อมเรดาร์หาแผนทุกกราฟและปฏิทินข่าวแรง ใช้ฝึกอ่านกราฟ ไม่ใช่คำแนะนำการลงทุน">
+<meta property="og:description" content="กราฟราคาสดของทองคำ คริปโต 64 เหรียญ และหุ้นสหรัฐ มีทีม AI ตัวเล็กวิ่งวาดสวิง สภาพคล่อง โซน FVG RSI และแผนเข้า SL TP ให้ดูบนกราฟ พร้อมเรดาร์หาแผนจากตัวที่ติดดาวและปฏิทินข่าวแรง ใช้ฝึกอ่านกราฟ ไม่ใช่คำแนะนำการลงทุน">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://blackwingx007.github.io/Claude_god_graph/">
 <meta property="og:image" content="https://blackwingx007.github.io/Claude_god_graph/icon-512.png">
@@ -39,20 +39,21 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:
 /* แถบบน */
 body>header{display:contents}
 .top{grid-row:1;display:flex;align-items:center;gap:6px;padding:calc(env(safe-area-inset-top,0px) + 2px) 8px 0 12px}
-h1{margin:0 auto 0 0;display:flex;align-items:center;gap:6px;font:700 20px/1.2 "Bai Jamjuree",var(--f);white-space:nowrap}
-h1 canvas{width:34px;height:34px;margin:-2px}
-#price{display:none;text-align:right;white-space:nowrap}
+/* ที่ไม่พอ: ชื่อแอปตกลงบรรทัดล่างแล้วถูกตัด เหลือแต่โลโก้ ราคากับแท็บจึงมีที่เสมอ */
+h1{margin:0 auto 0 0;flex:0 999 auto;display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;height:34px;min-width:34px;overflow:hidden;font:700 20px/34px "Bai Jamjuree",var(--f);white-space:nowrap}
+h1 canvas{width:34px;height:34px}
+#price{display:none;flex:none;text-align:right;white-space:nowrap}#sym,#when{flex:none}
 .live #price{display:block}
 #price b{display:block;font:600 17px/1.2 var(--f)}
 #price small{display:block;font-size:13px;line-height:1.25}
 .seg{display:flex}
 .seg button{min-width:44px;height:44px;padding:0 9px;border:solid transparent;border-width:4px 0;background-clip:padding-box;border-radius:14px;color:var(--dim);font-weight:600;white-space:nowrap}
 .seg button[aria-pressed=true]{color:var(--ivory);background:var(--raise)}
-/* จุดของเรดาร์: ▲ เขียว = มีแผน LONG, ▼ แดง = SHORT, จุดกลม = อีกสินทรัพย์มีแผน */
-.seg button{position:relative}
-.seg button:not([data-p=""])[data-p]::after{content:"";position:absolute;top:2px;right:4px;width:9px;height:8px;background:var(--up);clip-path:polygon(50% 0,100% 100%,0 100%)}
+/* จุดของเรดาร์: ▲ เขียว = มีแผน LONG, ▼ แดง = SHORT, จุดกลม = ตัวอื่นมีแผน */
+.seg button,#more{position:relative}
+:is(.seg button,#more):not([data-p=""])[data-p]::after{content:"";position:absolute;top:2px;right:4px;width:9px;height:8px;background:var(--up);clip-path:polygon(50% 0,100% 100%,0 100%)}
 .seg button[data-p=S]::after{background:var(--down)!important;clip-path:polygon(0 0,100% 0,50% 100%)!important}
-.seg button[data-p=any]::after{background:var(--ivory)!important;clip-path:circle(3.5px)!important}
+:is(.seg button,#more)[data-p=any]::after{background:var(--ivory)!important;clip-path:circle(3.5px)!important}
 .tools{grid-row:2;display:flex;align-items:center;justify-content:space-between;gap:4px;padding:0 8px 2px;border-bottom:1px solid var(--line)}
 #when{height:44px;padding:0 8px;border:solid transparent;border-width:4px 0;background-clip:padding-box;display:flex;align-items:center;gap:6px;font-weight:600;border-radius:14px;white-space:nowrap}
 #when svg{width:18px;height:18px;color:var(--dim)}
@@ -63,6 +64,7 @@ h1 canvas{width:34px;height:34px;margin:-2px}
 #when:is([data-s=on],[data-s=poll]){color:var(--ivory)}
 #when:is([data-s=wait],[data-s=lost]) i{background:none;box-shadow:inset 0 0 0 2px var(--dim)}
 @keyframes beat{50%{opacity:.3}}
+#more{flex:none;margin-left:-6px;color:var(--ink)}#more[aria-expanded=true]{color:var(--ivory);background:var(--raise)}
 #dock,#keys{display:none}
 claude-share{--claude-color:var(--ink);--claude-background:transparent;--claude-font-family:var(--f)}
 
@@ -119,6 +121,8 @@ nav #ai:active{background:#fff}
 .open .tools,.open #play,.open #card,.open nav{display:none}
 .open #stage{grid-row:2}
 .open #side{display:flex;grid-row:3;border-radius:16px 16px 0 0;box-shadow:0 -1px 0 var(--line);animation:up .24s cubic-bezier(.2,.8,.3,1)}
+/* หน้าค้นหาใช้พื้นที่ใต้หัวทั้งหมด กราฟอยู่ข้างใต้เท่าเดิม */
+.open.tall #side{grid-area:2/1/4/2;position:relative;z-index:2}.open.tall #stage{grid-area:2/1;visibility:hidden}
 @keyframes up{from{transform:translateY(40px);opacity:.4}}
 #side>div:first-child{flex:none;min-height:53px;display:flex;align-items:center;gap:4px;padding:4px 6px 4px 16px;border-bottom:1px solid var(--line)}
 #side h2{margin:0 auto 0 0;font:600 17px/1.3 var(--f)}
@@ -141,8 +145,8 @@ small,.small{font-size:13.5px;line-height:1.5}
 .rr{display:flex;height:12px;gap:2px;margin:12px 0 10px;border-radius:6px;overflow:hidden}
 .rr i{background:#cf2f42}.rr i+i{background:#168a62;position:relative}
 .rr i u{position:absolute;inset-block:0;width:2px;background:var(--bg)}
-table{border-collapse:collapse;width:100%}
-td,th{padding:6px 0;text-align:right;font-weight:500;border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%}table+p{margin-top:10px}
+td,th{padding:6px 0;text-align:right;font-weight:500;border-top:1px solid var(--line)}td+td,th+th{padding-left:8px}
 tr:first-child>*{border-top:0}
 th{color:var(--dim);font-size:13.5px}
 td:first-child,th:first-child{text-align:left}
@@ -157,6 +161,18 @@ label{display:grid;gap:4px;font-size:13.5px;color:var(--dim)}
 input[type=number],input[type=text]{width:100%;height:44px;border:1px solid #333f42;border-radius:10px;background:var(--bg);color:var(--ink);padding:0 11px;font-size:16px}
 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px}
 .spread{display:flex;align-items:center;gap:8px}.spread input{width:84px}
+.fee{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}.fee p{flex-basis:100%}
+/* หน้าเลือกเหรียญและหุ้น */
+.finder{position:sticky;top:0;z-index:1;padding:12px 16px 4px;background:var(--panel)}
+#find{width:100%;height:46px;border:1px solid #333f42;border-radius:11px;background:var(--bg);color:var(--ink);padding:0 13px;font-size:16px;-webkit-appearance:none;appearance:none}
+.finder .seg{margin:4px -8px 0}.finder .seg button{flex:1 1 auto}
+.sort{display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid var(--line)}.sort button{min-height:44px;font-weight:600;color:var(--ivory)}
+#why{margin:0;padding:9px 16px;border-bottom:1px solid var(--line)}
+#syms li{display:flex;border-bottom:1px solid var(--line)}#syms .none{display:block;padding:18px 16px}
+.star{flex:none;width:50px;min-height:58px;display:grid;place-items:center;color:var(--dim)}.star svg{width:21px;height:21px}.star[aria-pressed=true]{color:var(--ivory)}.star[aria-pressed=true] svg{fill:currentColor}
+.go{flex:1;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:6px 16px 6px 0;text-align:left}
+.go b{display:block;font-weight:600;line-height:1.35}.go small{display:block;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.go small:not([class]),.go small[class=""]{color:var(--dim)}
+.go .px{text-align:right}.go[aria-current] b:first-child{color:var(--ivory)}
 ul{list-style:none;margin:0;padding:0}
 .why li{display:flex;gap:9px;padding:4px 0}
 .why svg{width:18px;height:18px;flex:none;margin-top:3px}
@@ -204,7 +220,7 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px}d
   body,.open{grid-template:auto minmax(0,1fr) auto/auto minmax(0,1fr) clamp(290px,27vw,420px)}
   body>header{display:flex;grid-area:1/1/2/4;align-items:center;gap:4px 12px;min-height:52px;padding:env(safe-area-inset-top,0px) 8px 0 12px;border-bottom:1px solid var(--line)}
   .top,.tools,.open .tools{display:contents}
-  h1{margin:0 8px 0 0}#tf{order:1}#when{order:3}#dock{order:4;display:grid}claude-share{order:5}
+  h1{margin:0 4px 0 0}#more{margin-left:-10px}#tf{order:1;flex:none}#when{order:3}#dock{order:4;display:grid}claude-share{order:5}
   #price,.live #price{order:2;display:flex;align-items:baseline;gap:8px;margin:0 auto 0 10px}
   #price b{font-size:20px}#price small{font-size:14px}
   nav,.open nav{grid-area:2/1/4/2;display:flex;flex-direction:column;gap:3px;width:90px;padding:8px 5px;border-right:1px solid var(--line)}
@@ -218,20 +234,23 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px}d
   #dock[aria-pressed=true]{color:var(--ivory)}
 }
 @media(min-width:900px) and (min-height:521px) and (hover:hover) and (pointer:fine){#keys{display:flex;margin-top:auto}}
-@media(min-width:900px) and (max-width:1080px){body>header{gap:4px 6px}#price small{display:none}h1{margin-right:0}}
+@media(min-width:900px) and (max-width:1080px){body>header{gap:4px 6px}#more{margin-left:-4px}#price small{display:none}h1{margin-right:0}}
 @media(min-width:1700px){body{font-size:16px}body,.open{grid-template-columns:auto minmax(0,1fr) 460px}small,.small,.list small{font-size:14.5px}nav,.open nav{width:98px}nav button,nav #ai{font-size:14px}nav button{flex-basis:68px}#price b{font-size:22px}}
 @media(orientation:landscape) and (max-height:520px){
-  body,.open{grid-template-columns:auto minmax(0,1fr) clamp(290px,36vw,330px)}body>header{min-height:44px;gap:4px}
+  body,.open{grid-template-columns:auto minmax(0,1fr) clamp(290px,36vw,330px)}body>header{min-height:44px;gap:4px}#more{margin-left:-2px}#price b{font-size:17px}#tf button{min-width:36px;padding:0 5px}
   h1 span{display:none}h1 canvas{margin:-2px 0}nav,.open nav{width:84px;padding:4px 3px;gap:1px}nav svg{width:20px;height:20px}nav button,nav #ai{font-size:13px;gap:1px}
   #play,.open #play{grid-area:3/2/4/4}#side,.open #side{grid-area:2/3}#price small{display:none}
 }
 @media(hover:hover){
-  .team button:hover,.list button:hover,nav button:hover,.seg button:hover,#when:hover,.ico:hover,#play button:hover{background-color:var(--raise)}
+  .team button:hover,.list button:hover,.star:hover,.go:hover,nav button:hover,.seg button:hover,#when:hover,.ico:hover,#play button:hover{background-color:var(--raise)}
   .btn:hover{background:#253033}nav #ai:hover,.btn.main:hover{background:#fff}#go[aria-pressed=true]:hover{background:var(--ivory)}.heat td button:hover{outline:1px solid var(--dim);outline-offset:-2px}.twins button:hover{box-shadow:inset 0 0 0 1px #3a474a}
 }
 @media(max-width:899px) and (orientation:portrait){.open #legend>div:not(:first-child){display:none}}
 /* แถบราคาแท่ง: พื้นที่กราฟแคบให้ตัดตัวที่สำคัญน้อยออก ไม่ให้ล้นไปทับแกนราคา */
 @container stage (max-width:389px){#legend>div:first-child>span:first-child{display:none}}
+@container stage (max-width:479px){#legend.long>div:first-child>span:first-child{display:none}}
+@container stage (max-width:379px){#legend.long>div:first-child>span:last-child{display:none}}
+@container stage (max-width:349px){#legend.long>div:first-child>span:nth-child(2),#legend.long>div:first-child>span:nth-child(3){display:none}#legend.long>div:first-child>span:last-child{display:inline}}
 @container stage (max-width:349px){#legend>div:first-child>span:last-child{display:none}}
 @container stage (max-width:319px){#legend>div:first-child>span:nth-child(2),#legend>div:first-child>span:nth-child(3){display:none}#legend>div:first-child>span:last-child{display:inline}}
 @media(max-width:560px) and (orientation:portrait){.tools{padding:0 6px 2px 4px}#tf{flex:1;overflow-x:auto;scrollbar-width:none}#tf::-webkit-scrollbar{display:none}#tf button{flex:1 0 auto;min-width:32px;padding:0 3px;font-size:14.5px}#when{flex:none;background:var(--raise);background-clip:padding-box;font-size:14.5px}#when:not([data-s=on],[data-s=poll],[data-s=wait],[data-s=lost]) svg{display:none}}
@@ -244,7 +263,8 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px}d
   <div class="top">
     <h1><canvas id="logo" width="102" height="102" aria-hidden="true"></canvas><span>ส่องกราฟ</span></h1>
     <div id="price" title="ราคา และการเปลี่ยนแปลงใน 24 ชั่วโมง"><b></b><small></small></div>
-    <div class="seg" id="sym" role="group" aria-label="สินทรัพย์"></div>
+    <div class="seg" id="sym" role="group" aria-label="เหรียญและหุ้นที่ใช้ล่าสุด"></div>
+    <button id="more" class="ico" aria-expanded="false" aria-controls="side" aria-label="เลือกเหรียญและหุ้น" title="ค้นหาเหรียญและหุ้น (F)"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.4 15.4 21 21"/></svg></button>
     <claude-share></claude-share>
   </div>
   <div class="tools">
@@ -290,13 +310,14 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px}d
 <div id="word" role="note" aria-live="polite" hidden></div>
 <input id="file" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" hidden aria-label="ไฟล์ CSV">
 
-<script src="engine.js?v=80324658"></script>
-<script src="lab.js?v=80324658"></script>
-<script src="news.js?v=80324658"></script>
-<script src="chart.js?v=80324658"></script>
-<script src="show.js?v=80324658"></script>
-<script src="live.js?v=80324658"></script>
-<script src="panel.js?v=80324658"></script>
-<script src="app.js?v=80324658"></script>
+<script src="engine.js?v=25ed663f"></script>
+<script src="lab.js?v=25ed663f"></script>
+<script src="list.js?v=25ed663f"></script>
+<script src="news.js?v=25ed663f"></script>
+<script src="chart.js?v=25ed663f"></script>
+<script src="show.js?v=25ed663f"></script>
+<script src="live.js?v=25ed663f"></script>
+<script src="panel.js?v=25ed663f"></script>
+<script src="app.js?v=25ed663f"></script>
 </body>
 </html>

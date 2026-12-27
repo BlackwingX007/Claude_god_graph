@@ -189,14 +189,14 @@ E.scenarios = function (K, end, r, sim, more) {
 };
 
 /* ---------- ลอง SL/TP 36 แบบ กับจุดเข้าจริงในอดีต ----------
- * avg = กำไรเฉลี่ยต่อไม้ (หน่วย R) ก่อนหักสเปรด · inv = ค่าเฉลี่ยของ 1/ความเสี่ยง → หลังหัก = avg − สเปรด × inv
+ * avg = กำไรเฉลี่ยต่อไม้ (หน่วย R) ก่อนหักค่าเทรด · inv = ค่าเฉลี่ยของ 1/ความเสี่ยง · rel = ค่าเฉลี่ยของราคาเข้า/ความเสี่ยง → หลังหัก = avg − สเปรด × inv หรือ avg − ค่าธรรมเนียมไปกลับ × rel
  */
 E.SLS = [0.75, 1, 1.5, 2, 3, 4];
 E.TPS = [1, 1.5, 2, 3, 4, 6];
 E.grid = function (K, trades) {
   const D = K.D;
   return E.SLS.map(sl => E.TPS.map(tp => {
-    let s = 0, w = 0, n = 0, v = 0;
+    let s = 0, w = 0, n = 0, v = 0, u = 0;
     for (const x of trades) {
       const a = K.A[x.i], risk = sl * a, S = x.entry - x.s * risk, T = x.entry + x.s * tp * a; let r = null;
       for (let j = x.fill, m = Math.min(D.n - 1, x.fill + E.HOLD); j <= m; j++) {
@@ -204,9 +204,9 @@ E.grid = function (K, trades) {
         if ((j > x.fill || x.now) && (x.s > 0 ? D.h[j] >= T : D.l[j] <= T)) { r = tp / sl; w++; break; }
         if (j === m) r = (D.c[j] - x.entry) * x.s / risk;
       }
-      if (r != null) { s += r; v += 1 / risk; n++; }
+      if (r != null) { s += r; v += 1 / risk; u += x.entry / risk; n++; }
     }
-    return { sl, tp, avg: n ? s / n : 0, inv: n ? v / n : 0, win: n ? w / n : 0, n };
+    return { sl, tp, avg: n ? s / n : 0, inv: n ? v / n : 0, rel: n ? u / n : 0, win: n ? w / n : 0, n };
   }));
 };
 
@@ -233,6 +233,26 @@ E.off = p => {
 E.shut = t => {
   const p = t - E.ny(t), n = E.slot(p, 86400), s = p - n, x = E.off(n + 86400), d = new Date((n + 86400) * 1000), m = d.getUTCDate();      // x = พรุ่งนี้หยุด
   return s >= 64800 ? x : E.off(n) || x && s >= (d.getUTCMonth() === 11 && (m === 25 || m === 24 && d.getUTCDay() === 5) ? 49500 : 61200);
+};
+/* ---------- ตลาดหุ้นสหรัฐ ----------
+ * วันหยุดตามปฏิทินของ NYSE (ตรวจกับประกาศปี 2026–2029): ตรงวันเสาร์หยุดวันศุกร์ก่อนหน้า ตรงวันอาทิตย์หยุดวันจันทร์ ยกเว้นปีใหม่ที่ตรงวันเสาร์ไม่หยุดแทน · p = เที่ยงคืนของวันนั้น
+ *   https://www.nyse.com/trade/hours-calendars */
+E.nyse = p => {
+  const d = new Date(p * 1000), m = d.getUTCMonth(), n = d.getUTCDate(), w = d.getUTCDay(), nth = Math.ceil(n / 7), on = (a, b) => m === a && (n === b || n === b - 1 && w === 5 || n === b + 1 && w === 1);
+  return w % 6 === 0 || m === 0 && (n === 1 || n === 2 && w === 1) || w === 1 && nth === 3 && m < 2 || w === 5 && (m === 2 || m === 3) && p === easter(d.getUTCFullYear()) - 172800 || m === 4 && w === 1 && n > 24 || on(5, 19) || on(6, 4) || m === 8 && w === 1 && n < 8 || m === 10 && w === 4 && nth === 4 || on(11, 25);
+};
+// ปิดเร็ว 13:00 น. นิวยอร์ก: วันหลังขอบคุณพระเจ้า 3 ก.ค. และ 24 ธ.ค. ที่ตรงกับวันทำการ
+const early = p => { const d = new Date(p * 1000), m = d.getUTCMonth(), n = d.getUTCDate(), w = d.getUTCDay(); return m === 10 && w === 5 && n > 22 && n < 30 || w > 0 && w < 5 && (m === 6 && n === 3 || m === 11 && n === 24); };
+E.rth = t => { const p = t - E.ny(t), n = E.slot(p, 86400), s = p - n; return s >= 34200 && s < (early(n) ? 46800 : 57600) && !E.nyse(n); };      // ช่วงซื้อขายปกติ 9:30–16:00 น. นิวยอร์ก
+E.bell = t => { for (let n = E.slot(t - E.ny(t), 86400), k = 0; k < 10; k++, n += 86400) { const o = n + 34200, u = o + E.ny(o + 18000); if (u > t && !E.nyse(n)) return u; } return 0; };      // ตลาดหุ้นเปิดรอบถัดไปเมื่อไร
+/* หุ้นแตกพาร์: Binance ไม่ปรับราคาเก่าให้ จึงเห็นเป็นราคากระโดดระหว่างแท่งที่ติดกัน · ใช้กับหุ้นเท่านั้น เหรียญร่วงแรงขนาดนี้จริงได้
+ * E.split(a, b) = ปิดที่ a แล้วแท่งถัดไปเปิดที่ b เท่ากับแตกกี่ส่วน (รวมพาร์ได้ค่าต่ำกว่า 1) 0 = ไม่ใช่การแตกพาร์ */
+const PARTS = [1.5, 2, 3, 4, 5, 6, 7, 8, 10, 15, 20, 25, 30, 40, 50];
+E.split = (a, b) => { const r = a / b, q = Math.max(r, 1 / r); if (!(q >= 1.4)) return 0; const k = PARTS.reduce((m, x) => Math.abs(Math.log(q / x)) < Math.abs(Math.log(q / m)) ? x : m); return Math.abs(q / k - 1) > 0.15 ? 0 : r > 1 ? k : 1 / k; };
+const rescale = (D, end, k) => { for (let j = 0; j < end; j++) { D.o[j] /= k; D.h[j] /= k; D.l[j] /= k; D.c[j] /= k; D.v[j] *= k; D.b[j] *= k; } };
+E.unsplit = D => { let all = 1; for (let i = D.n - 1; i > 0; i--) { const k = E.split(D.c[i - 1], D.o[i]); if (k) { rescale(D, i, k); all *= k; } } return all; };      // ปรับแท่งก่อนแตกพาร์ให้เทียบกับราคาล่าสุดได้ คืนตัวคูณรวม (1 = ไม่มี)
+E.mend = (Y, i, M) => {                                        // แท่งวันที่ i แตกพาร์กลางวัน จึงมีราคาสองหน่วยปนกัน: รวมใหม่จากแท่งเล็ก M ของวันนั้น
+  const k = E.unsplit(M); if (k === 1) return false; rescale(Y, i, k); Y.o[i] = M.o[0]; Y.c[i] = M.c[M.n - 1]; Y.h[i] = Math.max(...M.h); Y.l[i] = Math.min(...M.l); Y.v[i] = M.v.reduce((a, b) => a + b, 0); Y.b[i] = M.b.reduce((a, b) => a + b, 0); return true;
 };
 E.idle = t => E.shut(t) || new Date((t - E.ny(t)) * 1000).getUTCHours() === 17;      // รวมช่วงพักทุกวัน 17:00–18:00 น. นิวยอร์ก ซึ่งโบรกไม่มีแท่งราคา
 E.cal = function (ny) {

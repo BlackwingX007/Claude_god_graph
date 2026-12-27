@@ -51,11 +51,15 @@ class Chart {
     const oldR = this.D ? this.r : 0;
     this.u = u; this.W = R.width / u; this.H = R.height / u; this.dpr = d;               // จอใหญ่: ขยายตัวอักษรกับเส้นทั้งภาพพร้อมกัน
     for (const c of [this.base, this.over]) { c.width = Math.round(R.width * d / u); c.height = Math.round(R.height * d / u); }
-    this.AX = this.W < 560 ? 54 : 62;
-    const was = this.pw;
+    const was = this.pw; this.AX = this.wide();
     this.pw = this.W - this.AX; this.y0 = this.top; this.panes();
     if (this.D && was && this.fit) this.frame(...this.fit, 0); else if (this.D && was) this.l = oldR - this.pw / this.bw;
     this.scale(true); this.redraw(); if (this.onSize) this.onSize();
+  }
+  // ความกว้างแกนราคา: ตัวที่ราคาต่ำมีทศนิยมยาว ต้องการที่มากขึ้น
+  wide() {
+    const a = this.W < 560 ? 54 : 62, d = this.meta.dec; if (d < 3 || !this.D) return a;
+    this.b.font = `600 11.5px ${FONT}`; return Math.max(a, Math.ceil(this.b.measureText(this.D.c[this.end].toFixed(d)).width) + 12);
   }
   setGaps(top, bottom) { this.top = top; this.gap = bottom; this.y0 = top; this.y1 = this.ph - bottom; this.scale(true); this.redraw(); }
   // แบ่งความสูง: foot = เส้นแกนเวลา, ph = ขอบล่างของช่องราคา ที่เหลือข้างล่างเป็นช่อง RSI (เมื่อเปิดไว้)
@@ -85,7 +89,7 @@ class Chart {
   }
 
   set(D, end, meta) {
-    this.D = D; this.end = end; if (meta) Object.assign(this.meta, meta);
+    this.D = D; this.end = end; if (meta) Object.assign(this.meta, meta); if (this.W && this.wide() !== this.AX) this.resize();
     this.scale(false); this.redraw();
   }
   redraw() { this.dirty = true; this.kick(); }
@@ -146,7 +150,7 @@ class Chart {
     const { pw, ph, foot, W } = this, span = this.hi - this.lo, h = this.y1 - this.y0;
     let st = Math.pow(10, Math.floor(Math.log10(span / Math.max(2, h / 52))));
     for (const m of [1, 2, 2.5, 5, 10, 20, 25, 50]) if (span / (st * m) <= Math.max(1.6, h / 46)) { st *= m; break; }      // กราฟเตี้ยมาก (จอเล็กเปิดแผงอยู่) ให้เหลือหนึ่งถึงสองเลข ไม่ให้ทับกัน
-    const dec = st >= 1 && st % 1 === 0 ? 0 : st >= 0.1 ? 1 : 2;
+    let dec = 0; while (dec < 8 && Math.abs(st * 10 ** dec - Math.round(st * 10 ** dec)) > 1e-6) dec++;      // ทศนิยมเท่าที่ขั้นของแกนต้องใช้
     c.font = `500 11.5px ${FONT}`; c.textBaseline = 'middle'; c.textAlign = 'left'; c.lineWidth = 1;
     for (let p = Math.ceil(this.P(ph) / st) * st; p <= this.P(0); p += st) {
       const y = Math.round(this.Y(p)) + 0.5; if (y < 8 || y > ph - 6) continue;
@@ -174,7 +178,7 @@ class Chart {
   tag(c, p, bg, fg, text, at) {
     const y = at == null ? clamp(this.Y(p), 9, this.ph - 9) : at;
     c.fillStyle = bg; rr(c, this.pw + 1, y - 9, this.AX - 2, 18, 3); c.fill();
-    c.fillStyle = fg; c.font = `600 11.5px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(text || this.fmt(p, this.meta.dec > 1 ? 2 : 1).replace(/,/g, this.AX < 60 ? '' : ','), this.pw + 5, y + 0.5);
+    c.fillStyle = fg; c.font = `600 11.5px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(text || this.fmt(p, Math.max(1, this.meta.dec)).replace(/,/g, this.AX < 60 ? '' : ','), this.pw + 5, y + 0.5);
   }
   get last() { return this.now ? this.now.i : this.end; }
   // แท่งที่กำลังวิ่ง: วาดแยกเสมอ จึงไม่ปนกับแท่งที่ปิดแล้วซึ่ง AI ใช้
@@ -318,7 +322,7 @@ class Chart {
       for (const { b, x, y, r, lab } of C.reverse()) {
         const col = b.s > 0 ? '95,227,179' : '240,120,215', g = c.createRadialGradient(x, y, r * 0.2, x, y, r); g.addColorStop(0, `rgba(${col},.34)`); g.addColorStop(1, `rgba(${col},.08)`);
         c.fillStyle = g; c.strokeStyle = `rgba(${col},.95)`; c.lineWidth = 1.2; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); c.stroke(); this.spot(c, x - r, y - r, r * 2, r * 2, [['deal', b]]);
-        if (lab) { c.fillStyle = '#fff'; c.font = `600 ${r > 17 ? 12 : 10.5}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(b.q >= 1000 ? (b.q / 1000).toFixed(1) + 'k' : b.q, x, y + 0.5); }
+        if (lab) { c.fillStyle = '#fff'; c.font = `600 ${r > 17 ? 12 : 10.5}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(b.q >= 1e6 ? (b.q / 1e6).toFixed(1) + 'M' : b.q >= 1e5 ? Math.round(b.q / 1000) + 'k' : b.q >= 1000 ? (b.q / 1000).toFixed(1) + 'k' : b.q, x, y + 0.5); }
       }
     });
   }

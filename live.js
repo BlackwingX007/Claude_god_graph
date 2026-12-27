@@ -7,16 +7,21 @@
 (function () {
 'use strict';
 const SRC = [
-  { id: 'fut', name: 'Binance Futures', rest: 'https://fapi.binance.com/fapi/v1/', max: 1500, ws: 'wss://fstream.binance.com/market/stream?streams=', code: { xau: 'XAUUSDT', btc: 'BTCUSDT' } },
-  { id: 'spot', name: 'Binance Spot', rest: 'https://data-api.binance.vision/api/v3/', max: 1000, ws: 'wss://data-stream.binance.vision/stream?streams=', code: { xau: 'PAXGUSDT', btc: 'BTCUSDT' } }
+  { id: 'fut', name: 'Binance Futures', rest: 'https://fapi.binance.com/fapi/v1/', max: 1500, ws: 'wss://fstream.binance.com/market/stream?streams=' },
+  { id: 'spot', name: 'Binance Spot', rest: 'https://data-api.binance.vision/api/v3/', max: 1000, ws: 'wss://data-stream.binance.vision/stream?streams=' }
 ];
-const NAME = { 60: '1m', 300: '5m', 86400: '1d' }, BIG = { xau: 150, btc: 50 };      // ไม้ใหญ่: เกณฑ์เดียวกับไฟล์ย้อนหลัง
+const LIST = window.List, NAME = { 60: '1m', 300: '5m', 86400: '1d' };
+const code = (src, s) => src.id === 'fut' ? LIST[s].code : LIST[s].spot;      // ชื่อของตัวนี้ในแหล่งนั้น ว่าง = แหล่งนั้นไม่มี
+const per = (src, s) => src.id === 'fut' ? 1 : LIST[s].mul;                   // สัญญาบางตัวนับทีละ 1,000 เหรียญ ส่วน Spot นับทีละเหรียญ จึงแปลงให้เป็นหน่วยเดียวกัน
+const order = () => [...SRC].sort((a, b) => (a.ok === false) - (b.ok === false));      // แหล่งที่เพิ่งต่อไม่ได้ไปอยู่ท้าย
+const best = s => SRC.find(x => x.ok && code(x, s)) || null;                  // แหล่งแรกที่ต่อได้แล้วและมีตัวนี้
+const soft = t => Object.assign(new Error(t), { soft: true }), fail = (src, e) => { if (!e.soft && e.message !== 'HTTP 400') src.ok = false; };      // soft กับ 400 = ปัญหาเฉพาะตัวนั้น ไม่ใช่ทั้งแหล่ง
 let cur = null, gen = 0, ws = null, got = false, beat = 0, tries = 0, again = 0, poll = 0, skew = 0, tape = null, wantTape = false;
 
 const L = window.Live = {
   can: !window.claude && !/(^|\.)(claude|claudeusercontent|anthropic)\.(ai|com)$/.test(location.hostname), state: 'off', src: null, bar: null,
   on: { tick() {}, close() {}, state() {}, big() {} },
-  now: () => Math.floor((Date.now() + skew) / 1000), follow, bars, stop, wake, trades
+  now: () => Math.floor((Date.now() + skew) / 1000), follow, bars, grab, quotes, code, best, stop, wake, trades
 };
 const set = s => { if (L.state !== s) { L.state = s; L.on.state(s); } };
 
@@ -27,27 +32,48 @@ async function ask(url, ms) {
 // นาฬิกาเครื่องอาจเพี้ยน จึงเทียบกับเซิร์ฟเวอร์ครั้งเดียวต่อแหล่ง และใช้เช็กไปด้วยว่าแหล่งนี้ติดต่อได้
 async function clock(src) { if (src.ok) return; const a = Date.now(), { serverTime: t } = await ask(src.rest + 'time', 4000); skew = Math.round(t - (a + Date.now()) / 2); src.ok = true; }
 async function klines(src, sym, step, from, to) {
-  const jobs = [], out = []; for (let a = from; a < to; a += src.max * step) jobs.push(a); let n = 0;
-  await Promise.all([0, 1, 2, 3].map(async () => { while (n < jobs.length) { const k = n++, a = jobs[k]; out[k] = await ask(`${src.rest}klines?symbol=${src.code[sym]}&interval=${NAME[step]}&startTime=${a * 1000}&endTime=${Math.min(to, a + src.max * step) * 1000 - 1}&limit=${src.max}`); } }));
-  return out.flat().map(x => [x[0] / 1000, +x[1], +x[2], +x[3], +x[4], +x[5], +x[9]]);
+  const jobs = [], out = [], c = code(src, sym), m = per(src, sym); if (!c) throw soft('แหล่งนี้ไม่มีตัวนี้'); for (let a = from; a < to; a += src.max * step) jobs.push(a); let n = 0;
+  await Promise.all([0, 1, 2, 3].map(async () => { while (n < jobs.length) { const k = n++, a = jobs[k]; out[k] = await ask(`${src.rest}klines?symbol=${c}&interval=${NAME[step]}&startTime=${a * 1000}&endTime=${Math.min(to, a + src.max * step) * 1000 - 1}&limit=${src.max}`); } }));
+  return out.flat().map(x => [x[0] / 1000, x[1] * m, x[2] * m, x[3] * m, x[4] * m, x[5] / m, x[9] / m]);
 }
 // แยกแท่งที่ปิดแล้วออกจากแท่งที่กำลังวิ่ง (เผื่อ 2 วินาทีให้เซิร์ฟเวอร์ปิดแท่งให้เสร็จ)
 function split(rows, step) { const e = rows[rows.length - 1], open = e && e[0] + step + 2 > L.now(); return { done: open ? rows.slice(0, -1) : rows, live: open ? e : null }; }
 const edge = step => Math.floor(L.now() / step) * step + step;
 
-// แท่งที่ปิดแล้วตั้งแต่ from จนถึงตอนนี้ จากแหล่งที่กำลังตามอยู่
-async function bars(sym, step, from) { if (!L.src) throw new Error('ยังไม่ได้ต่อ'); return split(await klines(L.src, sym, step, from, edge(step)), step).done; }
+// แท่งที่ปิดแล้วตั้งแต่ from จนถึง to (ไม่ใส่ = ตอนนี้) จากแหล่ง id ที่ต่อได้แล้ว
+async function bars(sym, step, from, id, to) { const src = SRC.find(x => x.id === id); if (!src || !src.ok) throw new Error('ยังไม่ได้ต่อ'); return split(await klines(src, sym, step, from, to || edge(step)), step).done; }
+// แท่งล่าสุด count แท่งของตัวที่ไม่มีไฟล์แนบมา จากแหล่งแรกที่ใช้ได้
+async function grab(sym, step, count) {
+  let err = new Error('ไม่มีแหล่งราคา');
+  for (const src of order()) {
+    if (!code(src, sym)) continue;
+    try { await clock(src); const to = edge(step), { done } = split(await klines(src, sym, step, to - (count + 1) * step, to), step); if (done.length < 60) throw soft('แท่งไม่พอ'); return { src, rows: done }; } catch (e) { err = e; fail(src, e); }
+  }
+  throw err;
+}
+// ราคาล่าสุดกับการเปลี่ยนแปลงใน 24 ชั่วโมงของทุกตัวในรายการ: { ตัว: [ราคา, เปลี่ยนไปกี่ส่วน] } · คำขอเดียวได้ครบทุกตัว
+async function quotes() {
+  let err; for (const src of order()) {
+    try {
+      await clock(src); const at = {}, out = {}, all = src.rest + 'ticker/24hr'; for (const s in LIST) { const c = code(src, s); if (c) at[c] = s; } let R;
+      if (src.id === 'fut') R = await ask(all); else try { R = await ask(`${all}?type=MINI&symbols=${encodeURIComponent(JSON.stringify(Object.keys(at)))}`); } catch (e) { if (e.message !== 'HTTP 400') throw e; R = await ask(all + '?type=MINI'); }      // มีตัวที่เลิกซื้อขายไปแล้ว ขอทั้งหมดแทน
+      for (const q of R) { const s = at[q.symbol], p = +q.lastPrice; if (s && p > 0 && +q.openPrice > 0) out[s] = [p * per(src, s), p / q.openPrice - 1]; } return out;
+    } catch (e) { err = e; fail(src, e); }
+  }
+  throw err;
+}
 
 /* ---------- เริ่มตาม: have = { src, next } คือแท่งที่หน้าเว็บมีอยู่แล้ว ---------- */
 async function follow(sym, step, have, keep) {
   stop(); const me = gen; let err; set('wait');
-  for (const src of L.src ? [L.src, ...SRC.filter(s => s !== L.src)] : SRC) {
+  for (const src of order()) {
+    if (!code(src, sym)) { err = err || soft('แหล่งนี้ไม่มีตัวนี้'); continue; }
     try {
       await clock(src); const to = edge(step), from = to - (keep + 1) * step, join = have.src === src.id && have.next >= from;
       const { done, live } = split(await klines(src, sym, step, join ? have.next : from, to), step); if (me !== gen) return null;
-      if (!join && done.length < 60) throw new Error('แท่งไม่พอ');
+      if (!join && done.length < 60) throw soft('แท่งไม่พอ');
       cur = { src, sym, step, next: done.length ? done[done.length - 1][0] + step : have.next, busy: null }; L.src = src; L.bar = live; tries = 0; connect(false); return { src, rows: done, join };
-    } catch (e) { err = e; if (me !== gen) return null; }
+    } catch (e) { err = e; fail(src, e); if (me !== gen) return null; }
   }
   set('off'); throw err;
 }
@@ -56,13 +82,13 @@ function cut() { const w = ws; ws = null; if (w) { w.onclose = w.onerror = w.onm
 
 /* ---------- WebSocket ---------- */
 function connect(gap) {
-  const me = gen, c = cur.src.code[cur.sym]; let w; cut(); clearTimeout(again); again = 0; beat = Date.now(); got = false;
+  const me = gen, c = code(cur.src, cur.sym), m = per(cur.src, cur.sym); let w; cut(); clearTimeout(again); again = 0; beat = Date.now(); got = false;
   try { w = ws = new WebSocket(`${cur.src.ws}${c.toLowerCase()}@kline_${NAME[cur.step]}${wantTape ? `/${c.toLowerCase()}@aggTrade` : ''}`); } catch (e) { return retry(); }
   w.onopen = () => { if (me !== gen || w !== ws) return; beat = Date.now(); if (!poll) set('on'); if (gap) sync(); };      // ตลาดเงียบอาจไม่มีข้อความเป็นสิบวินาที ต่อติดก็นับว่าสดแล้ว
   w.onmessage = e => {
     if (me !== gen || w !== ws) return; let d; try { d = JSON.parse(e.data); } catch (x) { return; } d = d.data || d; if (!d.e || (d.s && d.s !== c)) return; beat = Date.now();
     if (!got) { got = true; tries = 0; polling(false); set('on'); }
-    if (d.e === 'kline') { const k = d.k; if (k.i === NAME[cur.step]) take([k.t / 1000, +k.o, +k.h, +k.l, +k.c, +k.v, +k.V], k.x); } else if (d.e === 'aggTrade') print(d);
+    if (d.e === 'kline') { const k = d.k; if (k.i === NAME[cur.step]) take([k.t / 1000, k.o * m, k.h * m, k.l * m, k.c * m, k.v / m, k.V / m], k.x); } else if (d.e === 'aggTrade') print(d, m);
   };
   w.onclose = w.onerror = () => { if (me === gen && w === ws) retry(); };
 }
@@ -98,8 +124,8 @@ document.addEventListener('visibilitychange', wake); addEventListener('online', 
 
 /* ---------- ไม้ใหญ่: รวมออเดอร์ฝั่งเดียวกันที่ห่างกันไม่เกิน 1 วินาที ---------- */
 function trades(on) { if (on === wantTape) return; wantTape = on; tape = null; if (cur) connect(true); }
-function print(d) {
-  const s = d.m ? -1 : 1, q = +d.q, p = +d.p; if (tape && tape.s === s && d.T - tape.end <= 1000) { tape.q += q; tape.pq += p * q; tape.end = d.T; } else tape = { s, q, pq: p * q, t: d.T / 1000, end: d.T, out: null };
-  if (tape.q < BIG[cur.sym]) return; const first = !tape.out, o = tape.out || (tape.out = { t: tape.t, s, p: 0, q: 0 }); o.p = tape.pq / tape.q; o.q = Math.round(tape.q); L.on.big(cur.sym, o, first);
+function print(d, m) {
+  const s = d.m ? -1 : 1, q = d.q / m, p = d.p * m; if (tape && tape.s === s && d.T - tape.end <= 1000) { tape.q += q; tape.pq += p * q; tape.end = d.T; } else tape = { s, q, pq: p * q, t: d.T / 1000, end: d.T, out: null };
+  if (tape.q < LIST[cur.sym].min) return; const first = !tape.out, o = tape.out || (tape.out = { t: tape.t, s, p: 0, q: 0 }); o.p = tape.pq / tape.q; o.q = Math.round(tape.q); L.on.big(cur.sym, o, first);
 }
 })();

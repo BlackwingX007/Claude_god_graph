@@ -7,14 +7,12 @@ const E = window.Engine, { COL, clamp, MON } = window.UI, { critter, TEAM, Build
 const $ = id => document.getElementById(id), sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const CLIP = Date.UTC(2026, 11, 24, 18, 40) / 1000;            // 25 ธ.ค. 01:40 น. จังหวะเดียวกับในคลิปต้นทาง
-const SYM = {
-  xau: { tab: 'ทอง', name: 'ทองคำ', sub: 'ทองคำ / ดอลลาร์สหรัฐ', code: 'XAUUSDT', dec: 2, tz: 7, spread: 0.3, size: 100, unit: 'ออนซ์', big: 'ออนซ์', rest: true, day0: Date.UTC(2021, 6, 5) / 1000 },      // rest = ตลาดหลักมีวันหยุด · day0 = วันแรกที่ขอจาก Spot (ก่อนกลางปี 2021 ราคา PAXG เคยห่างจากทองหลายเปอร์เซ็นต์)
-  btc: { tab: 'BTC', name: 'บิตคอยน์', sub: 'บิตคอยน์ / ดอลลาร์สหรัฐ', code: 'BTCUSDT', dec: 1, tz: 7, spread: 5, size: 1, unit: 'BTC', big: 'BTC', day0: Date.UTC(2020, 0, 6) / 1000 }
-};
+const SYM = Object.assign({}, window.List), FILE = Date.UTC(2026, 11, 25) / 1000;      // เหรียญกับหุ้นทั้งหมดจาก list.js บวกไฟล์ของผู้ใช้ · FILE = เวลาที่ไฟล์ราคาแนบมาจบ
+const has = s => !!SYM[s] && (Live.can || !SYM[s].web);        // หน้าใน Claude ไม่มีเน็ต เปิดได้เฉพาะตัวที่มีไฟล์แนบ
 const TF = { 60: ['1m', '1 นาที'], 300: ['5m', '5 นาที'], 900: ['15m', '15 นาที'], 1800: ['30m', '30 นาที'], 3600: ['1h', '1 ชั่วโมง'], 14400: ['4h', '4 ชั่วโมง'], 86400: ['1D', '1 วัน'], 604800: ['1W', '1 สัปดาห์'] }, DAY = 86400, WEEK = 604800;
 const SPEED = [1, 3, 10];
 
-const S = { sym: 'xau', tf: 300, time: CLIP, live: false, ind: { rsi: true, news: true }, spread: { xau: 0.3, btc: 5 }, off: {}, lot: { bal: '1000', risk: '1' }, view: 'plan', open: false, wide: false, bar: false, speed: 1, bell: false, cut: 'utc' };
+const S = { sym: 'xau', tf: 300, time: CLIP, live: false, ind: { rsi: true, news: true }, spread: { xau: 0.3 }, venue: {}, fee: {}, star: ['xau', 'btc'], tabs: ['xau', 'btc', 'eth', 'nvda', 'sol'], off: {}, lot: { bal: '1000', risk: '1' }, view: 'plan', open: false, wide: false, bar: false, speed: 1, bell: false, cut: 'utc' };
 const DB = {};                                                 // DB[สินทรัพย์] = { base แท่ง 5 นาที, one แท่ง 1 นาที, day แท่งวัน, big, year }
 let G = null;                                                  // ชุดที่แสดงอยู่: { D, K, end }
 let A = null;                                                  // ผลงาน AI ที่อยู่บนกราฟ: { kind: 'ai' | 'wave' | 'fork' | 'twin', … }
@@ -22,8 +20,17 @@ let V = null, timer = 0, job = 0, chart, show;
 
 /* ---------- ตัวช่วยแสดงผล ---------- */
 const sym = () => SYM[S.sym];
+/* แถบบนหัว: โชว์ตัวที่ใช้ล่าสุดเท่าที่จอมีที่ ตัวที่เพิ่งเลือกเข้าแทนตัวที่ไม่ได้ใช้นานสุด ตรงตำแหน่งเดิม แท็บอื่นจึงไม่ขยับ */
+const used = {}; let turn = 0;
+const room = () => desk() ? innerWidth < 720 ? 1 : innerWidth < 1080 ? 2 : innerWidth < 1280 ? 3 : innerWidth < 1500 ? 4 : 5 : innerWidth < 350 ? 1 : 2, tabs = () => S.tabs.filter(has).slice(0, room());
+function front(s) {
+  used[s] = ++turn; const L = S.tabs = S.tabs.filter(has), n = Math.min(room(), Math.max(L.length, 1)), i = L.indexOf(s); if (i >= 0 && i < n) return;
+  const age = k => used[L[k]] || -k; let k = 0; for (let j = 1; j < n; j++) if (age(j) < age(k)) k = j;
+  const was = L[k]; if (i >= 0) L[i] = was; else if (was) L.splice(n, 0, was); L[k] = s; L.length = Math.min(L.length, 5);
+}
 const px = (p, comma) => p.toLocaleString('en-US', { minimumFractionDigits: sym().dec, maximumFractionDigits: sym().dec, useGrouping: comma !== false });
 const tx = p => px(p, false);
+const signed = v => { const t = Math.abs(v).toFixed(2), z = !+t; return [(z ? '' : v < 0 ? '−' : '+') + t + '%', z ? '' : v < 0 ? 'down' : 'up']; };      // เปอร์เซ็นต์พร้อมเครื่องหมายกับสี ปัดแล้วเป็นศูนย์ไม่มีทั้งสองอย่าง
 const when = (ts, day, tz, bare) => {                                // บอกปีด้วยเมื่อไม่ใช่ปีเดียวกับแท่งล่าสุด
   const d = new Date((ts + (tz == null ? sym().tz : tz) * 3600) * 1000), q = n => String(n).padStart(2, '0'), b = (DB[S.sym] || {}).base, y = d.getUTCFullYear(), now = new Date((b ? fin(b) : Live.now()) * 1000).getUTCFullYear();
   return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}` + (y === now || bare ? '' : ' ' + y) + (day ? '' : ` ${q(d.getUTCHours())}:${q(d.getUTCMinutes())}`);
@@ -38,7 +45,16 @@ const face = (id, s) => { const c = el('canvas', { width: s * 3, height: s * 3, 
 let toastT = 0; const toast = (s, go) => {                        // go = มีปุ่มให้กดไปดูต่อ จึงค้างไว้นานกว่า
   const t = $('toast'), hide = () => { t.hidden = true; }; t.replaceChildren(el('span', {}, s), go ? el('button', { onclick: () => { hide(); go(); } }, 'เปิดดู') : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(hide, go ? 12000 : 3400);
 };
-const save = () => { try { const { sym: a, tf, ind, spread, lot, off, wide, cut } = S; localStorage.setItem('songgraph', JSON.stringify({ v: 3, sym: SYM[a].file ? 'xau' : a, tf: SYM[a].file ? 300 : tf, ind, spread, lot, off, wide, cut })); } catch (e) { /* ไม่มีที่เก็บก็ใช้งานได้ */ } };
+const save = () => { try { const { sym: a, tf, ind, spread, venue, fee, star, tabs, lot, off, wide, cut } = S; localStorage.setItem('songgraph', JSON.stringify({ v: 4, sym: SYM[a].file ? 'xau' : a, tf: SYM[a].file ? 300 : tf, ind, spread, venue, fee, star, tabs: tabs.filter(k => k !== 'csv'), lot, off, wide, cut })); } catch (e) { /* ไม่มีที่เก็บก็ใช้งานได้ */ } };
+
+/* ---------- ค่าเทรด ----------
+ * Binance คิดค่าธรรมเนียมเป็น % ของมูลค่าไม้ ทั้งขาเข้าและขาออก · โบรก MT4 MT5 คิดเป็นสเปรด (หน่วยราคา)
+ * อัตราคนทั่วไปแบบกดซื้อขายทันที: เหรียญ 0.05% ต่อข้าง · ทองกับหุ้น 0.04% (โปรที่ยังไม่มีกำหนดเลิก ดูเมื่อ 27 ธ.ค. 2026)
+ *   https://www.binance.com/en/support/faq/detail/360033544231 · https://www.binance.com/en/support/announcement/detail/4f406308840549ffb8fdaac9873c25a8 */
+const FEE = { coin: 0.05, gold: 0.04, stock: 0.04 }, group = s => SYM[s || S.sym].group;
+const venue = s => S.venue[group(s)] || (group(s) === 'gold' || group(s) === 'file' ? 'bro' : 'bin'), fee = s => S.fee[group(s)] != null ? S.fee[group(s)] : FEE[group(s)] || 0.05;
+const flat = s => venue(s) === 'bro' && S.spread[s || S.sym] != null ? S.spread[s || S.sym] : null;      // สเปรดที่ผู้ใช้ใส่ไว้ · null = คิดเป็น % ของราคา
+const cost = (p, s) => { const k = flat(s); return k != null ? k : p * fee(s) / 50; };                   // ค่าเทรดไปกลับหนึ่งไม้ที่ราคา p เป็นหน่วยราคา
 
 /* ---------- ข้อมูลราคา ---------- */
 async function get(url, say) {
@@ -57,16 +73,19 @@ function parse(s) {
 // แท่งวันที่ใช้บอกทิศ 28 วัน: ต้องมาจากแหล่งเดียวกับแท่งเล็กและเวลาต่อกัน ไม่มีก็คืน null ไม่เดา · ไฟล์ของผู้ใช้รวมแท่งวันจากไฟล์นั้นเอง
 const daily = b => b.of ? joined(b.of) ? DB[b.of].day.D : null : b.step > DAY ? null : b.step === DAY ? b.D : b.dd || (b.dd = E.resample(b.D, DAY));
 const ready = (b, D) => { const K = E.prepare(D); K.day = () => daily(b); return K; };
-const prep = b => { b.K = ready(b, b.D); b.tf = {}; b.an = null; return b; };
+const prep = b => { if (b.of && SYM[b.of].group === 'stock') b.cut = E.unsplit(b.D); b.K = ready(b, b.D); b.tf = {}; b.an = null; return b; };
 const forget = d => { for (const b of [d.base, d.one, d.day]) if (b) { b.st = b.an = null; for (const k in b.tf) b.tf[k].an = null; } };      // แท่งวันเพิ่งมาหรือเปลี่ยน ผลที่คิดไว้ก่อนหน้าต้องคิดใหม่
 const COLS = ['t', 'o', 'h', 'l', 'c', 'v', 'b'], fin = b => b.D.t[b.D.n - 1] + b.step, part = (D, i, j) => E.series(...COLS.map(k => D[k].slice(i, j))), rowsOf = D => D.t.map((t, i) => COLS.map(k => D[k][i]));      // fin = เวลาที่แท่งสุดท้ายปิด
 const move = (b, k) => { if (k) for (const f of ['o', 'h', 'l', 'c']) { const a = b.D[f]; for (let i = 0; i < a.length; i++) a[i] += k; } return b; };      // ขยับราคาทั้งชุดให้ตรงโบรก
 const kb = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1e3) + ' KB';
+const blank = (s, step, src) => ({ step, src, of: s, D: E.series(...COLS.map(() => new Float64Array(0))) }), stale = () => Live.can && Live.now() - FILE > 55 * DAY;      // stale = ไฟล์แนบเก่าจนต้องโหลดใหม่ทั้งช่วงอยู่ดี
+async function fetched(s, step) { const r = await Live.grab(s, step, KEEP[step]), b = blank(s, step, r.src.id); push(b, r.rows.map(x => shift(x, s, r.src.id))); return b; }      // แท่งล่าสุดจาก Binance ใช้กับตัวที่ไม่มีไฟล์แนบ
 async function need(what, say, s) {                            // โหลดเฉพาะตอนที่ต้องใช้
-  s = s || S.sym; const d = DB[s] || (DB[s] = {}), f = 'data/' + s, fit = b => { b.src = 'fut'; b.of = s; return prep(move(b, S.off[s])); };
-  if (what === 'base' && !d.base) { d.base = fit(parse(await get(f + '-5m.csv', say))); d.first = d.base.D.t[0]; }
-  if (what === 'one' && !d.one) d.one = fit(parse(await get(f + '-1m.csv', say)));
-  if (what === 'big' && !d.big) d.big = Live.src && Live.src.id === 'spot' ? [] : (await get(f + '-big.csv', say)).trim().split('\n').slice(1).map(l => { const [t, p, q, s_] = l.split(',').map(Number); return { t, p: p + (S.off[s] || 0), q, s: s_ }; });
+  s = s || S.sym; const d = DB[s] || (DB[s] = {}), m = SYM[s], f = 'data/' + s, fit = b => { b.src = 'fut'; b.of = s; b.file = true; return prep(move(b, S.off[s])); };
+  const load = async (file, step) => { if (m.web || !file) return fetched(s, step); if (stale()) try { return await fetched(s, step); } catch (e) { /* ต่อไม่ได้ก็ใช้ไฟล์ */ } return fit(parse(await get(f + file, say))); };
+  if (what === 'base' && !d.base) { const b = await load('-5m.csv', 300); d.base = d.base || b; d.first = d.base.file ? d.base.D.t[0] : null; }
+  if (what === 'one' && !d.one) { const b = await load(m.full && '-1m.csv', 60); d.one = d.one || b; }
+  if (what === 'big' && !d.big) d.big = !m.full || Live.src && Live.src.id === 'spot' ? [] : (await get(f + '-big.csv', say)).trim().split('\n').slice(1).map(l => { const [t, p, q, s_] = l.split(',').map(Number); return { t, p: p + (S.off[s] || 0), q, s: s_ }; });
   return d;
 }
 // เติมแท่งใหญ่ y ที่ปิดครบแล้วจากแท่งเล็ก b ที่ต่อเวลากันพอดี (ผลเท่ากับแท่งทางการ) · false = เวลาไม่ต่อกัน ต้องไปขอมา
@@ -82,16 +101,27 @@ async function days(s, say) {
   d.wait = (async () => {
     if (live && line.b === d.one && !roll(d.base, d.one)) await refill(s, () => true);
     if (!d.day || d.day.src !== d.base.src) {
-      const t = d.base.src, b = t === 'spot' ? { D: E.series(...COLS.map(() => new Float64Array(0))), step: DAY } : move(parse(await get(`data/${s}-1d.csv`, say)), off(s, t));
-      if (t === 'spot') { const r = await Live.bars(s, DAY, SYM[s].day0); push(b, r.map(x => shift(x, s, t))); } b.src = t; b.of = s; d.day = prep(b);
+      const t = d.base.src, m = SYM[s]; let b;
+      if (t === 'spot' || m.web) { b = blank(s, DAY, t); push(b, (await Live.bars(s, DAY, t === 'spot' ? m.day0 : m.first, t)).map(x => shift(x, s, t))); }
+      else { b = move(parse(await get(`data/${s}-1d.csv`, say)), off(s, t)); b.src = t; b.of = s; prep(b); } d.day = b;
     }
-    if (!roll(d.day, d.base)) { const r = await Live.bars(s, DAY, fin(d.day)); push(d.day, r.map(x => shift(x, s, d.day.src))); }
+    if (!roll(d.day, d.base)) { const t = d.day.src; push(d.day, (await Live.bars(s, DAY, fin(d.day), t)).map(x => shift(x, s, t))); }
+    if (SYM[s].group === 'stock' && Live.can) await mend(s, d.day);
   })();
   try { await d.wait; } finally { d.wait = null; forget(d); }
 }
+async function mend(s, y) {                                    // หุ้นแตกพาร์กลางวัน: แท่งของวันนั้นมีราคาสองหน่วยปนกัน ต้องรวมใหม่จากแท่ง 5 นาทีของวันนั้น
+  const seen = y.seen || (y.seen = new Set()); let hit = false;
+  for (let i = y.D.n - 1; i >= 0; i--) {
+    const D = y.D, t = D.t[i]; if (D.h[i] < 1.35 * D.l[i] || seen.has(t)) continue; seen.add(t);
+    try { const r = await Live.bars(s, 300, t, y.src, t + DAY); if (r.length > 1 && E.mend(D, i, E.series(...COLS.map((_, k) => Float64Array.from(r, x => x[k]))))) hit = true; }
+    catch (e) { seen.delete(t); if (E.split(D.o[i], D.c[i])) { y.D = part(D, i + 1, D.n); prep(y); throw e; } }      // ซ่อมไม่ได้ ตัดช่วงก่อนแตกพาร์ทิ้ง ดีกว่าใช้ราคาคนละหน่วย
+  }
+  if (hit) prep(y);
+}
 async function refill(s, ok) {                                  // แท่ง 5 นาทีของ s ที่ปิดไปแล้วจนถึงตอนนี้ จากแหล่งที่ใช้อยู่ · ขาดเกิน 60 วันหรือคนละแหล่ง = เอาชุดใหม่ทั้งชุด
-  const d = DB[s], b = d.base, t = Live.src && Live.src.id; if (b.src === t && Live.now() < fin(b) + 302) return;      // แท่งถัดไปยังไม่ปิด
-  const lo = E.slot(Live.now(), 300) - KEEP[300] * 300, a = b.src === t ? Math.max(fin(b), lo) : lo, r = await Live.bars(s, 300, a); if (!ok() || Live.src.id !== t) return;
+  const d = DB[s], b = d.base, at = () => (Live.best(s) || {}).id, t = at(); if (!t) throw new Error('ยังไม่ได้ต่อ'); if (b.src === t && Live.now() < fin(b) + 302) return;      // แท่งถัดไปยังไม่ปิด
+  const lo = E.slot(Live.now(), 300) - KEEP[300] * 300, a = b.src === t ? Math.max(fin(b), lo) : lo, r = await Live.bars(s, 300, a, t); if (!ok() || at() !== t) return;
   const join = b.src === t && fin(b) >= a, rows = r.filter(x => !join || x[0] >= fin(b)).map(x => shift(x, s, t)); if (!join && rows.length < 60) throw new Error('แท่งไม่พอ'); if (b.src !== t && d.big) d.big = []; if (rows.length || !join) push(b, rows, !join); b.src = t;
 }
 const fresh = s => { const { base: b, one, day } = DB[s]; return (!(line && line.b === one && one) || roll(b, one)) && roll(day, b); };
@@ -109,7 +139,9 @@ function caught(s) {                                             // แท่ง
 const small = (s = S.sym, tf = S.tf) => tf === 60 && DB[s].one ? DB[s].one : DB[s].base;                    // แท่งเล็กสุดที่ใช้อยู่
 const joined = (s = S.sym) => { const { day: y, base: b } = DB[s]; return !!y && y.src === b.src && b.D.t[0] <= fin(y); };      // แท่งวันกับแท่ง 5 นาทีมาจากแหล่งเดียวกันและเวลาต่อกัน
 const base = (s = S.sym, tf = S.tf) => tf >= DAY && joined(s) ? DB[s].day : small(s, tf), tied = () => !!line && line.sym === S.sym && line.b === small();
-const steps = s => { if ((s || S.sym) !== 'csv') return [60, 300, 900, 3600, 14400, DAY, WEEK]; const { D, step } = DB.csv.base; return [step, ...[60, 300, 900, 3600, 14400, DAY, WEEK].filter(x => x > step && x % step === 0 && (x < DAY || D.t[D.n - 1] - D.t[0] > 25 * x))]; };
+// ขนาดแท่งที่ตัวนี้เปิดได้: แท่ง 1 นาทีของตัวที่ไม่มีไฟล์ต้องต่อเน็ต · กราฟสัปดาห์ต้องมีแท่งวันอย่างน้อยหนึ่งปี (หุ้นเพิ่งเริ่มมีราคาบน Binance ปี 2026)
+const aged = s => DB[s] && DB[s].day ? DB[s].day.D.n : ((Live.can ? Live.now() : FILE) - SYM[s].first) / DAY;
+const steps = s => { s = s || S.sym; if (s !== 'csv') return [60, 300, 900, 3600, 14400, DAY, WEEK].filter(x => !(x === 60 && !Live.can && !SYM[s].full) && !(x === WEEK && aged(s) < 365)); const { D, step } = DB.csv.base; return [step, ...[60, 300, 900, 3600, 14400, DAY, WEEK].filter(x => x > step && x % step === 0 && (x < DAY || D.t[D.n - 1] - D.t[0] > 25 * x))]; };
 const tfName = (s, long) => (TF[s] || [s % 3600 ? s / 60 + 'm' : s / 3600 + 'h', s % 3600 ? s / 60 + ' นาที' : s / 3600 + ' ชั่วโมง'])[long ? 1 : 0];
 function closed(D, step, time) { let a = 0, b = D.n - 1; while (a < b) { const m = (a + b + 1) >> 1; if (D.t[m] + step <= time) a = m; else b = m - 1; } return a; }
 function range(s = S.sym, tf = S.tf) {                         // ช่วงที่ย้อนเวลาได้ · กราฟวันกับสัปดาห์มีตำแหน่ง "ตอนนี้" ต่อท้ายอีกหนึ่ง เมื่อวันนี้ยังไม่ปิด
@@ -142,7 +174,7 @@ async function year(say) {                                     // ทั้ง�
   d.year[tf] = await new Promise(ok => {
     const day = joined(s) ? d.day.D : null, local = () => setTimeout(() => { const K = E.prepare(tf === 300 ? d.all : E.resample(d.all, tf)), Y = day || E.resample(d.all, DAY); K.day = () => Y; ok(E.study(K)); }, 30);
     try {
-      const w = new Worker('worker.js?v=80324658'); w.onerror = () => { w.terminate(); local(); };
+      const w = new Worker('worker.js?v=25ed663f'); w.onerror = () => { w.terminate(); local(); };
       w.onmessage = e => { if (e.data.done) { w.terminate(); ok(e.data.done); } else say(`ทดสอบไปแล้ว ${Math.round(e.data.p * 100)}%`); };
       w.postMessage({ id: 1, D: d.all, sec: tf, step: 300, day });
     } catch (e) { local(); }
@@ -154,7 +186,7 @@ async function year(say) {                                     // ทั้ง�
  */
 const KEEP = { 60: 7200, 300: 17280 };                         // จำนวนแท่งที่ควรมี: 1m = 5 วัน, 5m = 60 วัน
 const STATE = { wait: 'กำลังต่อ', on: 'สด', poll: 'สด', lost: 'ต่อใหม่' };
-let line = null, fat = null, alarm = null, seen = 0;           // line = ชุดที่กำลังตาม { sym, step, b, src }
+let line = null, fat = null, alarm = null, seen = 0, fell = false;      // line = ชุดที่กำลังตาม { sym, step, b, src } · fell = อยากดูสดแต่ต่อไม่ได้
 // ส่วนต่างจากโบรกเก็บแยกตามแหล่งราคา เพราะ PAXG กับ XAUUSDT ห่างกันได้หลายสิบดอลลาร์
 const tag = (s, src) => src === 'spot' ? s + '@' : s, off = (s, src) => S.off[tag(s, src)] || 0;
 const baseStep = tf => tf === 60 ? 60 : 300, shift = (r, s, src) => { const k = off(s, src || line.src.id); return k ? [r[0], r[1] + k, r[2] + k, r[3] + k, r[4] + k, r[5], r[6]] : r; };
@@ -173,7 +205,7 @@ async function connect(s, tf) {                                // เติม�
 async function goLive() {                                      // ไปแท่งล่าสุด ถ้ายังไม่ได้ต่อราคาสดจะต่อให้
   stop(); if (!Live.can || S.sym === 'csv') return goto(Infinity, { ms: 400 });
   const me = claim(); let bad = false; try { const p = connect(S.sym, S.tf); card(); await p; } catch (e) { bad = true; }
-  if (me === job && S.tf >= DAY) await hist(S.sym); if (me !== job) return; if (bad) toast('ต่อราคาสดไม่ได้ ดูราคาย้อนหลังไปก่อน'); goto(Infinity, { ms: 400 }); view(); if (S.tf < DAY) await hist(S.sym);
+  if (me === job && S.tf >= DAY) await hist(S.sym); if (me !== job) return; if (bad) toast('ต่อราคาสดไม่ได้ ดูราคาย้อนหลังไปก่อน'); goto(Infinity, { ms: 400 }); fell = bad; view(); if (S.tf < DAY) await hist(S.sym);
 }
 function tip(s = S.sym, tf = S.tf, T = S.time, end = G.end) {    // แท่งที่ยังไม่ปิด ณ เวลา T: รวมจากแท่งเล็กที่ปิดแล้ว บวกราคาสดถ้ากำลังตามอยู่
   const own = line && line.sym === s, run = S.live && own && Live.bar ? shift(Live.bar, s) : null, one = own && line.b === DB[s].one ? line.b : null, src = [...new Set([base(s, tf), small(s, tf), one])].filter(Boolean); let t = E.slot(T, tf), at = t, q = null;
@@ -186,7 +218,7 @@ const left = () => { const now = Live.now(), k = E.slot(now, S.tf) + S.tf - now,
 function price() {                                             // ราคาตัวใหญ่ด้านบน กับเปลี่ยนแปลงใน 24 ชั่วโมง
   const c = chart.now ? chart.now.c : G.D.c[G.end], t0 = (S.live ? Live.now() : S.time) - DAY, b = small().D.t[0] < t0 ? small() : base(), k = c / b.D.c[closed(b.D, b.step, t0)] - 1, [p, z] = $('price').children;
   p.textContent = px(c); p.className = !S.live || !seen ? '' : c > seen ? 'up' : c < seen ? 'down' : p.className; seen = c;
-  z.textContent = `${k < 0 ? '−' : '+'}${Math.abs(k * 100).toFixed(2)}%`; z.className = k < 0 ? 'down' : 'up'; const t = S.live ? `${px(c)} ${sym().tab} · ส่องกราฟ AI` : 'ส่องกราฟ AI'; if (document.title !== t) document.title = t;
+  [z.textContent, z.className] = signed(k * 100); const t = S.live ? `${px(c)} ${sym().tab} · ส่องกราฟ AI` : 'ส่องกราฟ AI'; if (document.title !== t) document.title = t;
 }
 function pulse() {                                             // ปุ่มเวลา: "สด" หรือเวลาที่กำลังดูอยู่
   const b = $('when'), s = S.live || Live.state === 'wait' ? Live.state : '', y = when(S.time, 1), t = STATE[s] || (S.tf >= DAY && /\d{4}$/.test(y) ? y : when(S.time, 0, null, 1)); b.dataset.s = STATE[s] ? s : ''; b.lastElementChild.textContent = t;
@@ -196,12 +228,12 @@ const BELL = { in: 'ถึงจุดเข้าแล้ว', tp1: 'ถึง
 function watch() {                                             // แผนเปลี่ยนขั้นระหว่างดูสด: บอกครั้งเดียวต่อขั้น
   const t = track(); show.fade = t && (t.st === 'miss' || t.st === 'ran') ? 'plan' : null;                     // แผนที่ยกเลิกแล้วจางลง
   if (!t || !S.live) return; if (t.st === 'tp1' && !A.hit) A.hit = t.t1; if (OVER.includes(t.st)) A.done = t;       // จบแล้วคือจบ ไม่เปลี่ยนผลย้อนหลัง
-  if (A.st && A.st !== t.st && BELL[t.st] && !(A.plan.now && t.st === 'in')) { const s = `${sym().name} ${t.st === 'sl' && t.t1 ? 'ถึง TP1 แล้วกลับมาโดน SL' : BELL[t.st]}`; toast(s); ring(s); } A.st = t.st;
+  if (A.st && A.st !== t.st && BELL[t.st] && !(A.plan.now && t.st === 'in')) { const s = `${sym().tab} ${t.st === 'sl' && t.t1 ? 'ถึง TP1 แล้วกลับมาโดน SL' : BELL[t.st]}`; toast(s); ring(s); } A.st = t.st;
 }
 // ดูสดอยู่แล้วยังไม่มีแผน หรือแผนเดิมจบไปแล้ว: แท่งปิดทีไรคิดใหม่เงียบๆ เจอแผนใหม่ค่อยบอก ไม่วาดทับกราฟที่กำลังดูอยู่
 function seek() {
   if (!S.live || !A || A.kind !== 'ai' || !A.ready || A.plan && !A.done) return; const p = E.analyze(G.K, G.end).plan, was = A.next; A.next = p;
-  if (p && !(was && was.s === p.s)) { const s = `${sym().name} มีแผนใหม่ ${p.s > 0 ? 'LONG' : 'SHORT'}`; toast(s); ring(s); }
+  if (p && !(was && was.s === p.s)) { const s = `${sym().tab} มีแผนใหม่ ${p.s > 0 ? 'LONG' : 'SHORT'}`; toast(s); ring(s); }
   if (!p !== !was && shown() && S.view === 'plan' && !$('view').contains(document.activeElement)) view();
 }
 function ring(s) {
@@ -220,7 +252,8 @@ function match(v) {                                            // v = ราค�
   seen = 0; goto(S.live ? Infinity : S.time); if (RUN[kind]) RUN[kind]({ quick: true, stay: true }); return '';
 }
 Live.on.state = () => { pulse(); if (G) { legend(null); if (S.view === 'about') view(); } };
-Live.on.close = rows => { if (!line) return; push(line.b, rows.map(x => shift(x, line.sym))); const d = DB[line.sym]; if (line.b === d.one) roll(d.base, d.one); roll(d.day, d.base); if (tied()) { if (S.live) goto(Infinity, { step: true }); else { build(); draw(); } } if (armed && fin(line.b) % 300 === 0) setTimeout(look2, 3000, true); };      // รอ 3 วินาทีให้ Binance ปิดแท่งของอีกสินทรัพย์เสร็จ
+Live.on.close = rows => { if (!line) return; push(line.b, rows.map(x => shift(x, line.sym))); const d = DB[line.sym]; if (line.b.cut > 1 || line.b.cut < 1) { if (tied()) drop(); }      // เพิ่งแตกพาร์ เส้นที่ AI วาดไว้เป็นราคาหน่วยเก่า
+  if (line.b === d.one) roll(d.base, d.one); roll(d.day, d.base); if (tied()) { if (S.live) goto(Infinity, { step: true }); else { build(); draw(); } } if (armed && fin(line.b) % 300 === 0) setTimeout(look2, 3000, true); };      // รอ 3 วินาทีให้ Binance ปิดแท่งของอีกสินทรัพย์เสร็จ
 Live.on.big = (s, o, first) => { const L = DB[s] && DB[s].big; if (!L) return; if (first || !fat) L.push(fat = { t: o.t, s: o.s }); fat.p = o.p + off(s, line && line.src.id); fat.q = o.q; if (S.live) chart.redraw(); };
 Live.on.tick = () => {
   if (!line || !S.live) return; chart.now = tip(); chart.scale(false); chart.redraw(); if (!chart.cross) legend(null); price(); watch(); if (judge() && A.kind === S.view) view(); card(); if (A && A.kind === 'ai' && shown() && S.view === 'plan') Panel.fate();
@@ -229,13 +262,13 @@ setInterval(() => { if (chart && S.live && !document.hidden) chart.redraw(); }, 
 
 /* ---------- เรดาร์: ไล่ดูทุกกราฟว่าที่ไหนมีแผนที่ยังเข้าได้ ----------
  * ใช้แท่ง กฎ และแท่งที่ยังไม่ปิดชุดเดียวกับหน้ากราฟ แผนที่บอกจึงเป็นแผนเดียวกับที่เห็นเมื่อเปิดกราฟนั้น · คำนวณในเครื่องทั้งหมด
- * สินทรัพย์ที่ไม่ได้เปิดอยู่โหลดตามหลังเมื่อวิเคราะห์ครั้งแรกเสร็จ ตอนสดเติมทุก 5 นาทีด้วยคำขอเดียว
+ * ดูตัวที่ติดดาวไว้กับตัวที่เปิดอยู่ ตัวที่ไม่ได้เปิดโหลดตามหลังทีละตัวเมื่อวิเคราะห์ครั้งแรกเสร็จ ตอนสดเติมทุก 5 นาทีตัวละหนึ่งคำขอ
  */
-const PAIR = ['xau', 'btc'], told = new Set(), mate = () => PAIR.find(s => s !== S.sym);
-let armed = false, found = { L: [], off: [], n: 0, T: 0, busy: false }, wingJob = null;      // found = ผลล่าสุด: L แผนที่เจอ, off สินทรัพย์ที่ยังไม่มีราคาล่าสุด, n จำนวนกราฟที่ดู, T ข้อมูลถึงเวลาไหน, busy กำลังโหลด
+const told = new Set(), STARS = 8, crew = () => S.sym === 'csv' ? ['csv'] : [...new Set([S.sym, ...S.star.filter(has)])];
+let armed = false, swept = 0, later = 0, found = { L: [], off: [], n: 0, T: 0, busy: false }, wingJob = null;      // found = ผลล่าสุด: L แผนที่เจอ, off สินทรัพย์ที่ยังไม่มีราคาล่าสุด, n จำนวนกราฟที่ดู, T ข้อมูลถึงเวลาไหน, busy กำลังโหลด
 function scan() {
   const L = [], off = []; let n = 0, at = Infinity;
-  for (const s of S.sym === 'csv' ? ['csv'] : PAIR) {
+  for (const s of crew()) {
     const b = DB[s] && DB[s].base, T = b && (S.live && s !== S.sym ? fin(b) : S.time); if (!b || (S.live ? Live.now() - T : T - fin(b)) > 900) { off.push(s); continue; }      // ช้าเกิน 15 นาทีไม่เอามาบอก
     at = Math.min(at, T);
     for (const tf of steps(s)) {
@@ -246,22 +279,35 @@ function scan() {
   }
   L.forEach(x => Object.assign(x, Panel.rate(x))); L.sort((a, b) => b.ok - a.ok || b.avg - a.avg || b.tf - a.tf); return { L, off, n, T: n ? at : 0, busy: !!wingJob };
 }
+const soon = () => { const w = swept + 900 - performance.now(); if (w <= 0) sweep(); else if (!later) later = setTimeout(sweep, w); };      // เล่นย้อนเวลาเร็วๆ ไม่ต้องไล่ดูทุกกราฟทุกแท่ง
 function sweep(news) {                                         // news = แท่งเพิ่งปิด ถ้ามีแผนตามแรงเกิดใหม่ที่กราฟอื่นให้บอก
-  if (!armed || !G) return; found = scan(); marks2(); Panel.radar(); if (!news || !S.live) return;
+  clearTimeout(later); later = 0; if (!armed || !G) return; found = scan(); swept = performance.now(); marks2(); Panel.radar(); if (news !== true || !S.live) return;
   const L = found.L.filter(x => { const k = [x.s, x.tf, x.t].join(), old = told.has(k); told.add(k); return !old && x.p.now && x.ok && x.tf >= 900 && Live.now() - x.t < 420 && !(x.s === S.sym && x.tf === S.tf); }); if (!L.length) return;
-  const x = L[0], s = `${SYM[x.s].name} ${tfName(x.tf, 1)} มีแผนตามแรง ${x.p.s > 0 ? 'LONG' : 'SHORT'}` + (L.length > 1 ? ` และอีก ${L.length - 1} กราฟ` : ''); toast(s, () => L.length > 1 ? open('radar') : visit(x.s, x.tf)); ring(s);
+  const x = L[0], s = `${SYM[x.s].tab} ${tfName(x.tf, 1)} มีแผนตามแรง ${x.p.s > 0 ? 'LONG' : 'SHORT'}` + (L.length > 1 ? ` และอีก ${L.length - 1} กราฟ` : ''); toast(s, () => L.length > 1 ? open('radar') : visit(x.s, x.tf)); ring(s);
 }
 function marks2() {                                            // จุดเล็กบนปุ่มขนาดแท่งและปุ่มสินทรัพย์: กราฟนั้นมีแผนที่ผลสอบได้กำไร
   const L = A && A.kind === 'quiz' ? [] : found.L.filter(x => x.ok), me = goal().sym, put = (b, v, t) => { b.dataset.p = v; b.setAttribute('aria-label', t); };
   for (const b of $('tf').children) { const x = L.find(x => x.s === me && x.tf === +b.dataset.k); put(b, x ? x.p.s > 0 ? 'L' : 'S' : '', tfName(+b.dataset.k, 1) + (x ? ` มีแผน ${x.p.s > 0 ? 'LONG' : 'SHORT'}` : '')); }
-  for (const b of $('sym').children) { const x = b.dataset.k !== me && L.find(x => x.s === b.dataset.k); put(b, x ? 'any' : '', SYM[b.dataset.k].tab + (x ? ` มีแผนที่กราฟ ${tfName(x.tf, 1)}` : '')); }
+  const see = [...$('sym').children]; for (const b of see) { const x = b.dataset.k !== me && L.find(x => x.s === b.dataset.k); put(b, x ? 'any' : '', SYM[b.dataset.k].tab + (x ? ` มีแผนที่กราฟ ${tfName(x.tf, 1)}` : '')); }
+  const far = L.find(x => x.s !== me && !see.some(b => b.dataset.k === x.s)); put($('more'), far ? 'any' : '', 'เลือกเหรียญและหุ้น' + (far ? ` ${SYM[far.s].tab} มีแผนที่กราฟ ${tfName(far.tf, 1)}` : ''));
 }
-function wing() {                                              // ราคาของสินทรัพย์ที่ไม่ได้เปิดอยู่ ให้พอสำหรับเรดาร์
-  const s = mate(); if (S.sym === 'csv') return Promise.resolve(); if (wingJob) return wingJob;
-  return (wingJob = (async () => { try { await need('base', null, s); if (Live.can && Live.src) await refill(s, () => !(line && line.sym === s)); await days(s); } finally { wingJob = null; } })());
+function wing(news) {                                          // ราคาของตัวที่ติดดาวแต่ไม่ได้เปิดอยู่ ให้พอสำหรับเรดาร์ โหลดทีละตัว ได้ตัวไหนขึ้นตัวนั้นก่อน
+  if (S.sym === 'csv') return Promise.resolve(); if (wingJob) return wingJob; const done = new Set();
+  return (wingJob = (async () => {
+    try { for (let s; (s = crew().find(k => k !== S.sym && !done.has(k)));) { done.add(s); try { await need('base', null, s); if (Live.can && Live.best(s)) await refill(s, () => !(line && line.sym === s)); await days(s); } catch (e) { /* บอกในหน้าเรดาร์ว่าตัวไหนยังไม่มีราคา */ } sweep(news); await sleep(0); } }
+    finally { wingJob = null; }
+  })());
 }
-const look2 = news => wing().then(() => sweep(news), () => sweep(news));
-function arm(all) { armed = true; const job = (all || !(navigator.connection && navigator.connection.saveData)) && look2(); sweep(); return job; }      // โหมดประหยัดเน็ต: โหลดอีกสินทรัพย์เมื่อเปิดหน้าเรดาร์เท่านั้น
+const look2 = news => wing(news).then(() => sweep(news), () => sweep(news));
+function arm(all) { armed = true; const job = (all || !(navigator.connection && navigator.connection.saveData)) && look2(); sweep(); return job; }      // โหมดประหยัดเน็ต: โหลดตัวอื่นเมื่อเปิดหน้าเรดาร์เท่านั้น
+function star(s) {                                             // ติดหรือเอาดาวออก · true = ทำแล้ว
+  const on = !S.star.includes(s); if (on && S.star.filter(has).length >= STARS) { toast(`ติดดาวได้ไม่เกิน ${STARS} ตัว เอาดาวตัวอื่นออกก่อน`); return false; }
+  S.star = on ? [...S.star, s] : S.star.filter(k => k !== s); save(); if (armed) { sweep(); look2(); } return true;
+}
+function tidy() {                                              // เก็บราคาไว้ในเครื่องไม่เกิน 10 ตัว ตัวที่ไม่ได้ใช้นานสุดออกก่อน
+  const keep = [S.sym, 'csv', ...S.star, ...tabs()], L = Object.keys(DB).filter(k => !keep.includes(k) && !DB[k].wait).sort((a, b) => (used[a] || 0) - (used[b] || 0)); let n = Object.keys(DB).length; while (n-- > 10 && L.length) delete DB[L.shift()];
+}
+function take(s) { if (s !== goal().sym) return visit(s, goal().tf); S.view = 'plan'; if (!docked()) S.open = false; layout(); view(); }      // เลือกจากหน้าค้นหา
 async function visit(s, tf) {                                  // ไปกราฟที่เรดาร์บอก แล้ววิเคราะห์ทันที
   S.view = 'plan'; if (!docked()) S.open = false; layout(); if (s === S.sym && tf === S.tf) ai({ quick: true }); else await pick(s, tf, { ai: true });
 }
@@ -283,7 +329,7 @@ function feed() {
   chart.series = s; chart.ind = S.ind; chart.panes(); chart.big = S.ind.big && DB[S.sym].big || [];
 }
 function draw() {
-  const m = sym(), code = tied() ? line.src.code[S.sym] : m.code; feed(); chart.now = tip(); chart.left = S.live ? left : null;
+  const m = sym(), code = tied() ? Live.code(line.src, S.sym) : base().src === 'spot' ? m.spot : m.code; feed(); chart.now = tip(); chart.left = S.live ? left : null;
   chart.set(G.D, G.end, { name: code + ', ' + tfName(S.tf), sub: m.sub, dec: m.dec, tz: m.tz, step: S.tf });
   legend(null); pulse(); price();
   if (S.bar) { const r = range(), s = $('scrub'); s.min = r.lo; s.max = r.hi; s.value = r.of(S.time); s.setAttribute('aria-valuetext', when(S.time)); }
@@ -297,12 +343,12 @@ function look(ms) { chart.manual = null; chart.home = () => [V.from, V.to]; char
 const DOT = { time: ['วันและสัปดาห์', TEAM.time.col], ribbon: ['ริบบิ้น EMA', '#f4ead2'], trend: ['เส้นเทรนด์หลัก', '#3ae8cd'], waves: ['คลื่นขอบ', '#f23446'], zones: ['โซนแรงซื้อขาย', '#26c08d'], profile: ['โปรไฟล์วอลุ่ม', '#8fa39c'], big: ['ไม้ใหญ่', '#f078d7'] };
 function legend(i) {
   const D = G.D, k = i == null ? chart.last : i, w = chart.now && chart.now.i === k ? chart.now : { o: D.o[k], h: D.h[k], l: D.l[k], c: D.c[k] }, c = w.c, ch = (c / (k ? D.c[k - 1] : w.o) - 1) * 100, q = (n, p) => el('span', {}, el('span', { class: 'dim', style: 'margin-right:3px' }, n), tx(p));
-  const on = Object.keys(DOT).filter(k => S.ind[k]);
-  $('legend').replaceChildren(el('div', { 'data-w': 'ohlc' }, q('O', w.o), q('H', w.h), q('L', w.l), q('C', c), el('span', { class: ch < 0 ? 'down' : 'up' }, (ch < 0 ? '−' : '+') + Math.abs(ch).toFixed(2) + '%')),
+  const on = Object.keys(DOT).filter(k => S.ind[k]), R = Math.ceil((chart.AX + 12) * chart.u) + 'px', box = $('legend'); if (box.style.right !== R) box.style.right = R; box.classList.toggle('long', sym().dec > 4);
+  box.replaceChildren(el('div', { 'data-w': 'ohlc' }, q('O', w.o), q('H', w.h), q('L', w.l), q('C', c), el('span', { class: signed(ch)[1] }, signed(ch)[0])),
     on.length ? el('div', {}, on.map(k => el('span', { 'data-w': 'ind-' + k }, el('i', { style: 'background:' + DOT[k][1] }), DOT[k][0]))) : '',
-    shutGold() ? el('div', { class: 'dim' }, 'ตลาดทองหลักปิดอยู่ ราคาขยับน้อย') : '',
+    asleep() ? el('div', { class: 'dim' }, asleep()) : '',
     Live.can && Live.state === 'off' && S.sym !== 'csv' ? el('button', { onclick: goLive }, 'ราคาไม่สด แตะเพื่อต่อใหม่') : '');
-  const s = A && A.plan && A.plan.s, k2 = [on, shutGold(), Live.state === 'off', chart.pw, chart.ph, s].join();      // วัดใหม่เฉพาะตอนจำนวนแถว ขนาดจอ หรือฝั่งของแผนเปลี่ยน
+  const s = A && A.plan && A.plan.s, k2 = [on, asleep(), Live.state === 'off', chart.pw, chart.ph, s].join();      // วัดใหม่เฉพาะตอนจำนวนแถว ขนาดจอ หรือฝั่งของแผนเปลี่ยน
   if (k2 !== legend.key) { legend.key = k2; chart.head = ($('legend').offsetHeight + 8) / chart.u; chart.setGaps(Math.round(chart.head) + (s < 0 ? 36 : 24), s > 0 ? 38 : 16); }      // เผื่อที่ให้ป้าย SL กับชื่อแผนที่ปลายกราฟ
 }
 
@@ -312,8 +358,8 @@ let memo = {};
 function timeline() {
   const d = DB[S.sym], big = S.tf >= DAY, src = big ? base() : S.tf === 60 && d.one && fin(d.base) < S.time - 300 ? d.one : d.base, key = [S.sym, S.tf, S.time, S.cut, src.src, src.D.n, src.D.c[0], G.end].join();
   if (memo.key === key) return memo.v; if (src.step > DAY) return null;
-  const file = S.sym === 'csv', ny = S.cut === 'ny' && !big && !file, cal = E.cal(ny), rest = !file ? sym().rest && E.off : src.D.t.slice(-9000).some(t => new Date(t * 1000).getUTCDay() === 6) ? null : (p, a, z) => new Date(p * 1000).getUTCDay() % 6 === 0 || E.from(src.D, a) === E.from(src.D, z);      // ไฟล์ของผู้ใช้: ข้ามเสาร์อาทิตย์กับวันที่ไม่มีแท่ง
-  const span = (big ? S.tf < WEEK ? ['W', 'M'] : ['M', 'Y'] : ['D', 'W']).map(u => E.span(src.D, src.step, S.time, u, cal, rest, ny && rest ? E.idle : null)).filter(Boolean);      // แบบนิวยอร์กต้องตรงกับโบรก จึงไม่นับช่วงที่ตลาดทองหลักปิด
+  const file = S.sym === 'csv', ny = S.cut === 'ny' && !big && !file, cal = E.cal(ny), rest = !file ? sym().off : src.D.t.slice(-9000).some(t => new Date(t * 1000).getUTCDay() === 6) ? null : (p, a, z) => new Date(p * 1000).getUTCDay() % 6 === 0 || E.from(src.D, a) === E.from(src.D, z);      // ไฟล์ของผู้ใช้: ข้ามเสาร์อาทิตย์กับวันที่ไม่มีแท่ง
+  const span = (big ? S.tf < WEEK ? ['W', 'M'] : ['M', 'Y'] : ['D', 'W']).map(u => E.span(src.D, src.step, S.time, u, cal, rest, ny && sym().idle || null)).filter(Boolean);      // แบบนิวยอร์กต้องตรงกับโบรก จึงไม่นับช่วงที่ตลาดทองหลักปิด · หุ้นนับเฉพาะเวลาตลาดเปิด
   return (memo = { key, v: { ny, span, cal, u: S.tf <= 3600 ? 'D' : S.tf < DAY ? 'W' : S.tf < WEEK ? 'M' : 'Y' } }).v;
 }
 // ทิศของกรอบเวลาที่ใหญ่กว่า จากแท่งวัน/สัปดาห์ที่ปิดแล้ว ณ เวลานี้ (dir = null คือแท่งไม่พอ)
@@ -325,7 +371,7 @@ function above() {
 // เส้นของวันก่อน (D) หรือสัปดาห์ก่อน (W) เคยรับอยู่แค่ไหน นับถึงเวลาที่ดูอยู่เท่านั้น
 function held(u) {
   const y = S.sym !== 'csv' && joined() && DB[S.sym].day; if (!y) return null; const tf = u === 'D' ? DAY : WEEK, X = full(y, tf);
-  return E.held(X.D, X.D.t[0] + tf > S.time ? -1 : closed(X.D, tf, S.time), u === 'D' && sym().rest ? E.off : null);
+  return E.held(X.D, X.D.t[0] + tf > S.time ? -1 : closed(X.D, tf, S.time), u === 'D' ? sym().off : null);
 }
 
 /* ---------- แตะป้ายบนกราฟ: ป๊อปอัปบอกความหมาย ----------
@@ -429,8 +475,9 @@ function track() {
   }
   return !f ? { st: 'wait', left: Math.ceil((stop - S.time) / S.tf) } : { st: t1 ? 'tp1' : p.now && S.time < A.t + S.tf && (chase(p) - c) * s >= 0 ? 'now' : 'in', f, t1, s, lim: chase(p), r: (c - p.entry) * s / p.risk };      // now = แท่งแรกหลังสัญญาณ ราคายังไม่วิ่งหนี
 }
-const tight = p => (S.spread[S.sym] || 0) / p.risk;             // สเปรดกินกี่ส่วนของระยะ SL
-const shutGold = () => S.live && S.sym === 'xau' && E.shut(Live.now());
+const atrAt = tf => { const X = full(base(S.sym, tf), tf); return X.K.A[closed(X.D, tf, S.time)]; };      // ความกว้างแท่งปกติของขนาดแท่งอื่น ณ เวลาที่ดูอยู่
+const tight = p => cost(p.entry) / p.risk;                      // ค่าเทรดกินกี่ส่วนของระยะ SL
+const asleep = () => !S.live ? '' : group() === 'gold' ? E.shut(Live.now()) ? 'ตลาดทองหลักปิดอยู่ ราคาขยับน้อย' : '' : group() === 'stock' && !E.rth(Live.now()) ? `ตลาดหุ้นสหรัฐปิดอยู่ เปิด ${when(E.bell(Live.now()))} น.` : '';
 const FATE = {
   wait: t => `รอราคามาถึงจุดเข้า (อีก ${t.left} แท่งยกเลิก)`, ran: () => 'ราคาวิ่งไปเป้าโดยไม่ย่อมาให้เข้า', miss: () => `ครบ ${E.WAIT} แท่งแล้วไม่ได้เข้า ยกเลิก`,
   now: t => `ยังเข้าได้ถึงราคา ${tx(t.lim)}`,
@@ -457,14 +504,14 @@ function card() {
   if (A.kind === 'ai') {
     const p = A.plan, t = track(), T = A.r.trend.dir, dir = T < 0 ? 'เทรนด์ขาลง' : T > 0 ? 'เทรนด์ขาขึ้น' : 'ไม่มีเทรนด์ชัด';
     if (!A.ready && !show.busy) A.ready = true;
-    if (!A.ready) return A.now ? set(face(A.now, 36), TEAM[A.now].name, A.text[A.now]) : set(face('swing', 36), `กำลังส่อง${sym().name} ${tfName(S.tf, 1)}`, S.tf < DAY && S.time === CLIP && S.sym === 'xau' ? 'จังหวะเดียวกับในคลิป 25 ธ.ค. 01:40 น.' : S.tf >= DAY ? `จากแท่ง${S.tf === WEEK ? 'สัปดาห์' : 'วัน'}ที่ปิดล่าสุด เริ่ม ${when(A.t - S.tf, 1)}` : 'จากแท่งที่ปิดล่าสุด ' + when(A.t) + ' น.');
+    if (!A.ready) return A.now ? set(face(A.now, 36), TEAM[A.now].name, A.text[A.now]) : set(face('swing', 36), `กำลังส่อง${sym().say} ${tfName(S.tf, 1)}`, S.tf < DAY && S.time === CLIP && S.sym === 'xau' ? 'จังหวะเดียวกับในคลิป 25 ธ.ค. 01:40 น.' : S.tf >= DAY ? `จากแท่ง${S.tf === WEEK ? 'สัปดาห์' : 'วัน'}ที่ปิดล่าสุด เริ่ม ${when(A.t - S.tf, 1)}` : 'จากแท่งที่ปิดล่าสุด ' + when(A.t) + ' น.');
     const side = p => badge(p.s > 0 ? 'LONG' : 'SHORT', p.s > 0 ? 'L' : 'S'), b = A.r.plans.find(p => !p.now), next = A.next, open = !t || t.st === 'wait' || t.st === 'now';
     if (next) return set(side(next), `มีแผนใหม่ เข้า ${tx(next.entry)}`, 'แตะเพื่อให้ทีม AI วิเคราะห์ใหม่');
-    const warn = Panel.warn(), far = !p && found.L.find(x => x.ok && !(x.s === S.sym && x.tf === S.tf)), at = far && `${far.s === S.sym ? '' : SYM[far.s].name + ' '}${tfName(far.tf, 1)}`;
+    const warn = Panel.warn(), far = !p && found.L.find(x => x.ok && !(x.s === S.sym && x.tf === S.tf)), at = far && `${far.s === S.sym ? '' : SYM[far.s].tab + ' '}${tfName(far.tf, 1)}`;
     const lost = A.r.gone && 'แผนล่าสุด' + { ran: 'ราคาวิ่งไปแล้ว', hit: 'ถูกแตะไปแล้ว', sl: 'โดน SL ไปแล้ว' }[A.r.gone.how];
     if (far) return set(badge('รอ'), lost || 'กราฟนี้ยังไม่มีจุดเข้า', `แต่กราฟ ${at} มีแผน ${far.p.s > 0 ? 'LONG' : 'SHORT'} แตะเพื่อดู` + (warn && ' · ' + warn));
     if (!p) return set(badge('รอ'), lost || 'ยังไม่มีจุดเข้าที่ผ่านเกณฑ์', (lost ? 'รอแท่งนี้ปิดแล้ววิเคราะห์ใหม่' : b ? `ใกล้สุดคือ ${b.s > 0 ? 'LONG' : 'SHORT'} ผ่าน ${b.score} จาก 8 ข้อ ต้อง ${E.MIN_SCORE} ข้อ` : dir) + (warn && ' · ' + warn));
-    return set(side(p), `เข้า ${tx(p.entry)} · SL ${tx(p.sl)}`, tight(p) >= 0.5 && open ? 'SL แคบเกินไปเมื่อเทียบกับสเปรด ใช้จริงไม่ได้' : [t ? FATE[t.st](t) : p.now ? `ตามแรง RSI ${p.rsi.toFixed(0)}` : `${p.s > 0 ? 'รอย่อ' : 'รอเด้ง'} ผ่าน ${p.score} จาก 8 ข้อ`, open && Panel.chance(p), warn].filter(Boolean).join(' · '));
+    return set(side(p), `เข้า ${tx(p.entry)} · SL ${tx(p.sl)}`, tight(p) >= 0.5 && open ? 'SL แคบเกินไปเมื่อเทียบกับค่าเทรด ใช้จริงไม่ได้' : [t ? FATE[t.st](t) : p.now ? `ตามแรง RSI ${p.rsi.toFixed(0)}` : `${p.s > 0 ? 'รอย่อ' : 'รอเด้ง'} ผ่าน ${p.score} จาก 8 ข้อ`, open && Panel.chance(p), open && Panel.worth(p), warn].filter(Boolean).join(' · '));
   }
   if (A.kind === 'wave') return A.w ? set(badge('คลื่น ' + A.w.now), `ชุดขา${A.w.dir > 0 ? 'ขึ้น' : 'ลง'} อยู่คลื่น ${A.w.now}`, A.w.off ? `นับผิดแล้ว ราคาผ่าน ${tx(A.w.bad)}` : A.w.done ? `ถึงเป้าคลื่น ${A.w.now} แล้ว` : `ผิดทางถ้าผ่าน ${tx(A.w.bad)}`) : set(face('wave', 36), 'นับไม่ลงตัว', 'ช่วงนี้ไม่มีชุดคลื่นที่ผ่านกฎครบ');
   if (A.kind === 'fork') { const f = A.f.like; if (A.f.hit) return set(face('fork', 36), HIT[A.f.hit], 'กดเพื่อกางใหม่จากราคาล่าสุด'); if (!f.n) return set(face('fork', 36), 'กางด่านบนกับด่านล่างแล้ว', 'แท่งย้อนหลังไม่พอจะบอกว่าไปทางไหนบ่อยกว่า'); const few = f.n < 20, v = x => few ? Math.round(x * f.n) : Math.round(x * 100) + '%'; return set(face('fork', 36), `ขึ้น ${v(f.up)} · ลง ${v(f.dn)} · แกว่ง ${v(f.flat)}` + (few ? ' ครั้ง' : ''), `จากอดีตที่คล้ายกัน ${f.n} ครั้ง` + (few ? ' น้อยเกินจะเชื่อได้' : '')); }
@@ -475,32 +522,33 @@ function card() {
 /* ---------- แผงรายละเอียด ---------- */
 const desk = () => getComputedStyle($('close')).display === 'none', docked = () => desk() && !S.wide, shown = () => desk() ? !S.wide : S.open;      // desk = จอคอม แผงอยู่ขวา, wide = ซ่อนแผงไว้
 function layout() {
-  document.body.classList.toggle('open', S.open); document.body.classList.toggle('wide', S.wide); $('play').hidden = !S.bar; $('when').setAttribute('aria-expanded', S.bar); $('dock').setAttribute('aria-pressed', !S.wide);
-  const on = shown(), lab = Panel.LAB.includes(S.view), root = ['lab', 'ind', 'wave'].includes(S.view);
+  document.body.classList.toggle('open', S.open); document.body.classList.toggle('tall', S.view === 'pick' && !desk()); document.body.classList.toggle('wide', S.wide); $('play').hidden = !S.bar; $('when').setAttribute('aria-expanded', S.bar); $('dock').setAttribute('aria-pressed', !S.wide);
+  const on = shown(), lab = Panel.LAB.includes(S.view) && S.view !== 'pick', root = ['lab', 'ind', 'wave', 'pick'].includes(S.view);
   $('wave').setAttribute('aria-pressed', !!A && A.kind === 'wave'); $('big').setAttribute('aria-pressed', !!S.ind.big);
-  $('ind').setAttribute('aria-pressed', on && S.view === 'ind'); $('lab').setAttribute('aria-pressed', on && lab);
+  $('ind').setAttribute('aria-pressed', on && S.view === 'ind'); $('lab').setAttribute('aria-pressed', on && lab); $('more').setAttribute('aria-expanded', on && S.view === 'pick');
   for (const b of $('sym').children) b.setAttribute('aria-pressed', b.dataset.k === goal().sym); for (const b of $('tf').children) b.setAttribute('aria-pressed', +b.dataset.k === goal().tf);
-  $('back').hidden = S.view === 'plan' || root && !desk(); $('wipe').hidden = !A;
+  $('back').hidden = S.view === 'plan' || root && !desk(); $('wipe').hidden = !A || S.view === 'pick';
 }
 let last = '';
 function view() {
-  if (!shown()) { last = ''; return; }
+  if (!shown()) { last = ''; return; } if (last === 'pick' && S.view === 'pick' && Panel.rows()) return;      // กำลังพิมพ์ค้นหาอยู่ ไม่สร้างช่องพิมพ์ใหม่
   const v = $('view'), top = last === S.view ? v.scrollTop : 0; $('title').textContent = Panel.title(S.view); v.replaceChildren(...Panel.view(S.view).filter(Boolean)); v.scrollTop = top; last = S.view;
 }
 function wipe() { stop(); drop(); if (['wave', 'fork', 'twin', 'quiz'].includes(S.view)) S.view = 'plan'; plain(); look(300); draw(); card(); layout(); view(); }   // ล้างเส้นที่ AI วาด
+function seekSym() { open('pick'); if (matchMedia('(hover:hover) and (pointer:fine)').matches) $('find').focus(); }      // คอม: พิมพ์ได้เลย · มือถือไม่เปิดแป้นพิมพ์เอง
 function open(v) { S.view = v; S.open = true; if (desk()) S.wide = false; layout(); view(); }
 const shut = () => { S.open = false; layout(); };
 function dock() { S.wide = !S.wide; save(); layout(); view(); }
 
 /* ---------- ย้อนเวลา ---------- */
 function goto(time, o) {
-  o = o || {}; const r = range(), t = clamp(time, r.at(r.lo), r.at(r.hi)), ahead = t > S.time; S.time = t; S.live = tied() && t >= r.at(r.hi); build();
+  o = o || {}; if (time < Infinity) fell = false; const r = range(), t = clamp(time, r.at(r.lo), r.at(r.hi)), ahead = t > S.time; S.time = t; S.live = tied() && t >= r.at(r.hi); build();
   if (A && !(o.step && ahead && G.end >= A.end)) { drop(); }
   draw();
   if (o.step && chart.fit) { const [f, z] = chart.fit, d = G.end + (A && A.kind === 'ai' ? 3 : 6) - z; if (d > 0) { V.from += d; V.to += d; chart.frame(f + d, z + d); } else if (G.end < f + 20) { plain(); look(); } }
   else if (!o.step) { plain(); look(o.ms); }
   watch(); if (o.step) seek(); if (judge() && A.kind === S.view) view(); card(); if (A) { if (A.kind === 'ai' && shown() && S.view === 'plan') Panel.fate(); } else if (['plan', 'wave', 'fork', 'twin'].includes(S.view)) view();
-  layout(); sweep();
+  layout(); if (o.step) soon(); else sweep();
 }
 // สุ่มเวลาปิดแท่งสักเวลา โดยเหลือแท่งข้างหน้าไว้ room แท่ง (ข้อมูลสั้นเหลือไว้หนึ่งในสาม)
 function dice(room) { const r = range(), w = r.hi - r.lo, i = r.lo + Math.floor(Math.random() * Math.max(1, w - Math.min(room * S.tf / base().step, w / 3))), t = r.at(i), z = E.slot(t, S.tf); return z < r.at(r.lo) ? z + S.tf : z; }
@@ -517,31 +565,34 @@ function play() {
 
 /* ---------- เปลี่ยนสินทรัพย์ / กรอบเวลา ---------- */
 async function pick(s, tf, o) {
-  o = o || {}; stop(); const live = S.live || !!(want && want.live) || (Live.can && S.sym === 'csv'), me = claim(), L = steps(s), to = L.includes(tf) ? tf : L[s === 'csv' ? 0 : 1], name = SYM[s].name; want = { sym: s, tf: to, live }; layout();
+  o = o || {}; stop(); const live = S.live || !!(want && want.live) || (Live.can && S.sym === 'csv') || fell && !!Live.best(s), me = claim(), L = steps(s), to = L.includes(tf) ? tf : s === 'csv' ? L[0] : tf > DAY ? DAY : 300, name = SYM[s].say, was_ = S.tabs; want = { sym: s, tf: to, live }; front(s); bar();
   const tell = t => { if (me === job) $('loadtext').textContent = t; }, slow = setTimeout(() => { if (me === job) { $('load').hidden = false; tell(`กำลังโหลด${name}`); } }, 120), end = () => { clearTimeout(slow); if (me === job) { want = null; $('load').hidden = true; } };
   if (s !== 'csv') {
     const say = n => tell(`กำลังโหลด${name} ${tfName(to, 1)} ${kb(n)}`);
     try { await need('base', say, s); if (to === 60) await need('one', say, s); if (S.ind.big) await need('big', null, s); }
-    catch (e) { end(); if (me === job) { toast('โหลดราคาไม่สำเร็จ ลองอีกครั้ง'); layout(); } return; }                 // ยังอยู่กราฟเดิม ไม่มีอะไรเปลี่ยน
+    catch (e) { end(); if (me === job) { toast(!SYM[s].spot && (Live.best('btc') || {}).id === 'spot' ? `${SYM[s].tab} มีเฉพาะบน Binance Futures ซึ่งเน็ตนี้เข้าไม่ได้` : 'โหลดราคาไม่สำเร็จ ลองอีกครั้ง'); S.tabs = was_; front(S.sym); bar(); } return; }                 // ยังอยู่กราฟเดิม ไม่มีอะไรเปลี่ยน
     if (me !== job) return end(); if (line && (line.sym !== s || line.step !== baseStep(to))) hang();                      // เลิกตามชุดเดิมก่อน
-    if (live) { tell(`กำลังต่อราคาสด${name}`); try { await connect(s, to); } catch (e) { if (me === job) toast('ต่อราคาสดไม่ได้ ดูราคาย้อนหลังไปก่อน'); } }
+    if (live) { tell(`กำลังต่อราคาสด${name}`); try { if (await connect(s, to)) fell = false; } catch (e) { if (me === job) { fell = true; toast('ต่อราคาสดไม่ได้ ดูราคาย้อนหลังไปก่อน'); } } }      // ตัวนี้ต่อไม่ได้ตัวเดียว ตัวถัดไปที่เลือกจะลองต่อสดให้เอง
     if (me === job) await hist(s, null, to);
   } else if (line) hang();
   if (me !== job) return end(); S.sym = s; S.tf = to; seen = 0; if (o.time) S.time = o.time; end(); menus();
   const r = range(); if (live && s !== 'csv') S.time = r.at(r.hi); S.live = tied() && S.time >= r.at(r.hi); if (S.time < r.at(r.lo) || S.time > r.at(r.hi)) { S.time = clamp(S.time, r.at(r.lo), r.at(r.hi)); toast(`ข้อมูลแท่ง ${tfName(S.tf, 1)} ชุดนี้เริ่ม ${when(base().D.t[0], 1)} ย้ายไป ${when(S.time, S.tf >= DAY)}`); }
-  const was = o.ai ? 'ai' : A && A.kind; build(); drop(); draw(); plain(); look(); if (RUN[was] && !o.fresh) RUN[was]({ quick: true, stay: true }); else { card(); view(); } layout(); save(); if (armed) sweep(), look2();
+  const was = o.ai ? 'ai' : A && A.kind; build(); drop(); draw(); plain(); look(); if (RUN[was] && !o.fresh) RUN[was]({ quick: true, stay: true }); else { card(); view(); } layout(); save(); tidy(); if (armed) sweep(), look2();
+}
+function bar() {                                               // แท็บของตัวที่ใช้ล่าสุด แตะตัวที่เปิดอยู่ = ไปหน้าเลือก
+  $('sym').replaceChildren(...tabs().map(k => el('button', { 'data-k': k, onclick: () => k !== goal().sym ? pick(k, goal().tf) : open('pick') }, SYM[k].tab))); marks2(); layout();
 }
 function menus() {
-  $('sym').replaceChildren(...Object.keys(SYM).map(k => el('button', { 'data-k': k, onclick: () => k !== goal().sym && pick(k, goal().tf) }, SYM[k].tab)));
+  bar();
   $('tf').replaceChildren(...steps().map(k => el('button', { 'data-k': k, 'aria-label': tfName(k, 1), onclick: () => k !== goal().tf && pick(goal().sym, k) }, tfName(k)))); marks2(); layout();
 }
 async function toggle(k, on) {
   on = on == null ? !S.ind[k] : on; if (on) S.ind[k] = true; else delete S.ind[k]; closePop(); layout(); save();
-  if (on && k === 'big') { try { await need('big'); } catch (e) { toast('โหลดไม้ใหญ่ไม่สำเร็จ'); delete S.ind.big; layout(); return; } if (S.live) toast('จะขึ้นเมื่อมีออเดอร์ใหญ่เข้ามา'); else if (S.time - 3600 < (DB[S.sym].big[0] || { t: 0 }).t) toast('ไม้ใหญ่มีข้อมูลตั้งแต่ ' + when(DB[S.sym].big[0].t, 1)); }
+  if (on && k === 'big') { try { await need('big'); } catch (e) { toast('โหลดไม้ใหญ่ไม่สำเร็จ'); delete S.ind.big; layout(); return; } const m = sym(); if (S.live) toast(`จะขึ้นเมื่อมีออเดอร์ตั้งแต่ ${m.min.toLocaleString('en-US')} ${m.unit}`); else if (!m.full) toast('ไม้ใหญ่ย้อนหลังมีเฉพาะทองกับ BTC'); else if (S.time - 3600 < (DB[S.sym].big[0] || { t: 0 }).t) toast('ไม้ใหญ่มีข้อมูลตั้งแต่ ' + when(DB[S.sym].big[0].t, 1)); }
   if (k === 'big') Live.trades(!!S.ind.big); if (on) chart.wipe[k] = performance.now(); draw(); if (S.view === 'ind') view();
 }
 function addCsv(name, D, stepSec, dec, tz) {                       // กราฟจากไฟล์ของผู้ใช้
-  SYM.csv = { tab: 'ไฟล์', name: name, sub: 'ไฟล์ของคุณ', code: name.slice(0, 14), dec, tz, spread: 0, size: /xau|gold/i.test(name) ? 100 : 1, unit: 'หน่วย', big: '', file: true };
+  SYM.csv = { key: 'csv', tab: 'ไฟล์', name: name, say: ` ${name} `, sub: 'ไฟล์ของคุณ', code: name.slice(0, 14), dec, tz, size: /xau|gold/i.test(name) ? 100 : 1, unit: 'หน่วย', group: 'file', words: 'csv ไฟล์', file: true };
   if (S.spread.csv == null) S.spread.csv = /xau|gold/i.test(name) ? 0.3 : 0; DB.csv = { base: prep({ D, step: stepSec }), big: [] }; delete S.ind.big; return pick('csv', stepSec, { fresh: true, time: D.t[D.n - 1] + stepSec });
 }
 
@@ -550,7 +601,7 @@ function wire() {
   $('ai').onclick = () => { stop(); if (!docked()) S.open = false; layout(); ai(); };
   $('wave').onclick = () => { stop(); if (A && A.kind === 'wave') wipe(); else wave(); }; $('wipe').onclick = wipe;
   $('big').onclick = () => toggle('big'); $('ind').onclick = () => S.view === 'ind' && shown() ? (desk() ? open('plan') : shut()) : open('ind'); $('lab').onclick = () => open('lab'); $('keys').onclick = () => { if (S.view === 'keys' && shown()) return open(from); from = S.view; open('keys'); };
-  $('back').onclick = () => open(['lab', 'ind', 'wave'].includes(S.view) ? 'plan' : 'lab'); $('close').onclick = shut; $('dock').onclick = dock;
+  $('more').onclick = () => S.view === 'pick' && shown() ? desk() ? open('plan') : shut() : seekSym(); $('back').onclick = () => open(['lab', 'ind', 'wave', 'pick'].includes(S.view) ? 'plan' : 'lab'); $('close').onclick = shut; $('dock').onclick = dock;
   $('card').onclick = () => { if (show.busy) show.finish(); else if (!A || A.next) ai(); else open({ ai: 'plan' }[A.kind] || A.kind); };
   $('when').onclick = () => { S.bar = !S.bar; if (!S.bar) stop(); layout(); draw(); }; $('stop').onclick = () => { stop(); S.bar = false; layout(); };
   $('go').onclick = play; $('next').onclick = () => { stop(); show.finish(); step(1); }; $('prev').onclick = () => { stop(); step(-1); }; $('last').onclick = goLive;
@@ -573,7 +624,8 @@ function wire() {
     else if (KEY[k]) { if (e.repeat || $(KEY[k]).hidden) return; $(KEY[k]).click(); }
     else if (k === 'KeyM') { if (!e.repeat) toggle('rsi'); }
     else if (k === 'KeyD' || k === 'KeyN') { if (!e.repeat) open(k === 'KeyD' ? 'radar' : 'news'); }
-    else if (k === 'KeyS') { const L = Object.keys(SYM), n = L[(L.indexOf(goal().sym) + 1) % L.length]; if (!e.repeat) pick(n, goal().tf); }
+    else if (k === 'KeyF') { if (!e.repeat) seekSym(); }
+    else if (k === 'KeyS') { const L = tabs(), n = L[(L.indexOf(goal().sym) + 1) % L.length]; if (!e.repeat && n !== goal().sym) pick(n, goal().tf); }
     else if (/^(Digit|Numpad)[1-9]$/.test(k)) { const n = steps()[k.slice(-1) - 1]; if (n && n !== goal().tf) pick(goal().sym, n); }
     else if (k === 'ArrowLeft' || k === 'ArrowRight') { const d = k === 'ArrowLeft' ? -1 : 1; if (S.bar) { stop(); if (d > 0) show.finish(); step(d); } else { chart.l += d * chart.pw / chart.bw * 0.1; chart.fit = null; chart.bound(); chart.scale(false); chart.redraw(); } }
     else if (k === 'Equal' || k === 'NumpadAdd') chart.zoom(chart.pw, 1.2); else if (k === 'Minus' || k === 'NumpadSubtract') chart.zoom(chart.pw, 1 / 1.2); else if (k === 'Digit0' || k === 'Numpad0' || k === 'Home') chart.auto();
@@ -582,24 +634,26 @@ function wire() {
   });
   addEventListener('click', e => { const b = e.detail && document.activeElement; if (b && b.tagName === 'BUTTON' && matchMedia('(hover:hover)').matches) b.blur(); });      // คลิกด้วยเมาส์แล้วเว้นวรรคต้องเล่นกราฟ ไม่ใช่กดปุ่มเดิมซ้ำ
   addEventListener('online', () => { if (Live.can && !line && Live.state === 'off' && !S.bar) goLive(); });
-  addEventListener('resize', () => { layout(); view(); });
+  let seats = room(); addEventListener('resize', () => { if (room() !== seats) { seats = room(); front(goal().sym); bar(); } layout(); const a = document.activeElement; if (!(a && a.tagName === 'INPUT' && $('view').contains(a))) view(); });      // แป้นพิมพ์บนมือถือบางรุ่นย่อหน้าจอ ห้ามสร้างช่องที่กำลังพิมพ์ใหม่
 }
 function logo(id, s) { const g = $(id).getContext('2d'); critter(g, 'swing', s * 0.54, s * 0.55, s * 0.6, 999, 1); }
 
 async function start(d) {
-  try { const p = JSON.parse(localStorage.getItem('songgraph') || '{}'); if (p.v > 1) S.ind = p.v > 2 ? {} : { news: true }; for (const k of ['tf', 'sym', 'ind', 'spread', 'lot', 'off', 'wide', 'cut']) if (p[k] != null) S[k] = typeof p[k] === 'object' ? Object.assign(S[k], p[k]) : p[k]; } catch (e) { /* ใช้ค่าเริ่มต้น */ }
-  if (d && d.S) Object.assign(S, d.S, d.S.sym === 'csv' ? { sym: 'xau', tf: 300 } : {}); if (!SYM[S.sym]) S.sym = 'xau'; delete S.ind.quiz; S.live = S.bell = false; if (!Live.can) S.off = {}; Live.trades(!!S.ind.big);
+  try { const p = JSON.parse(localStorage.getItem('songgraph') || '{}'); if (p.v > 1) S.ind = p.v > 2 ? {} : { news: true }; for (const k of ['tf', 'sym', 'ind', 'spread', 'venue', 'fee', 'star', 'tabs', 'lot', 'off', 'wide', 'cut']) if (p[k] != null) S[k] = Array.isArray(p[k]) ? p[k].filter(x => SYM[x]) : typeof p[k] === 'object' ? Object.assign(S[k], p[k]) : p[k];
+    if (p.v < 4 && S.spread.btc != null) { if (S.spread.btc === 5) delete S.spread.btc; else S.venue.coin = 'bro'; } } catch (e) { /* ใช้ค่าเริ่มต้น */ }      // รุ่นก่อนเดาสเปรด BTC ไว้ที่ 5 ไม่ใช่ค่าที่ผู้ใช้ใส่
+  if (d && d.S) Object.assign(S, d.S, d.S.sym === 'csv' ? { sym: 'xau', tf: 300 } : {}); if (!has(S.sym)) S.sym = 'xau'; if (!S.tabs.length) S.tabs = ['xau', 'btc']; front(S.sym); delete S.ind.quiz; S.live = S.bell = false; if (!Live.can) S.off = {}; Live.trades(!!S.ind.big);
   logo('logo', 102); logo('loadpic', 288);
   chart = new window.Chart($('stage'), $('base'), $('over')); chart.setGaps(50, 16); show = new window.Show(chart); chart.painters.push(marks);
   Object.assign(window.App, { chart, show }); wire(); menus(); let h;
-  try { await need('base', n => $('loadtext').textContent = `กำลังโหลดราคาจริงย้อนหลัง 60 วัน ${kb(n)}`); if (S.tf === 60) await need('one'); if (S.ind.big) await need('big'); h = hist(S.sym); if (S.tf >= DAY) await h; }
+  const first_ = async () => { await need('base', n => $('loadtext').textContent = `กำลังโหลดราคาจริงย้อนหลัง 60 วัน ${kb(n)}`); if (S.tf === 60) await need('one'); if (S.ind.big) await need('big'); h = hist(S.sym); if (S.tf >= DAY) await h; };
+  try { try { await first_(); } catch (e) { if (!SYM[S.sym].web) throw e; toast(`โหลด${SYM[S.sym].say}ไม่ได้ เปิดทองให้ก่อน`); S.sym = 'xau'; S.tf = 300; front('xau'); menus(); await first_(); } }      // ตัวที่ไม่มีไฟล์แนบต้องต่อ Binance ได้
   catch (e) { $('loadtext').textContent = 'โหลดราคาไม่สำเร็จ '; $('loadtext').append(el('button', { class: 'btn main', onclick: () => location.reload() }, 'ลองอีกครั้ง')); return; }
   if (!steps().includes(S.tf)) S.tf = 300; const r = range(); S.time = Live.can ? r.at(r.hi) : clamp(S.time, r.at(r.lo), r.at(r.hi)); build(); draw(); plain(); look(); $('load').hidden = true; card(); layout(); view();
   if (document.fonts) document.fonts.ready.then(() => chart.redraw());
   const kind = d && d.kind, first = () => { if (!A) (RUN[kind] || ai)({ stay: !!kind || S.view !== 'plan', quick: !!kind }); };      // เปิดหน้าอื่นไว้ก่อนวิเคราะห์ครั้งแรกเสร็จ ไม่ดึงกลับมาหน้าแผน
   if (Live.can) { const p = goLive(); await Promise.race([p, sleep(5000)]); first(); p.then(first); } else { await Promise.all([h, sleep(document.hidden ? 0 : 350)]); first(); } Panel.findClaude(); setTimeout(arm, 1500);
 }
-window.App = { S, DB, SYM, TEAM, E, arm, sweep, visit, get found() { return found; }, get armed() { return armed; }, get G() { return G; }, get A() { return A; }, get V() { return V; }, sym, px, tx, when, el, face, icon, toast, save, kb, tfName, base, range, study, short, year, series, ai, wave, fork, twin, quiz, drop, track, timeline, above, held, barAt, FATE, HIT, chase, dice, goto, step, play, stop, get playing() { return !!timer; }, pick, toggle, addCsv, open, view, card, layout, desk, docked, look, plain, draw, goLive, bell, match, off: () => off(S.sym, base().src), get line() { return line; }, $ };
+window.App = { S, DB, SYM, TEAM, E, arm, sweep, visit, take, star, crew, has, tabs, cost, fee, venue, flat, group, atrAt, last: async () => { const L = (await get('data/last.csv')).trim().split('\n').slice(2), q = {}; for (const l of L) { const [k, p, d] = l.split(','); q[k] = [+p, d / 100]; } return q; }, shown, FILE, get found() { return found; }, get armed() { return armed; }, get G() { return G; }, get A() { return A; }, get V() { return V; }, sym, px, tx, when, el, face, icon, toast, save, kb, tfName, signed, base, range, study, short, year, series, ai, wave, fork, twin, quiz, drop, track, timeline, above, held, barAt, FATE, HIT, chase, dice, goto, step, play, stop, get playing() { return !!timer; }, pick, toggle, addCsv, open, view, card, layout, desk, docked, look, plain, draw, goLive, bell, match, off: () => off(S.sym, base().src), get line() { return line; }, $ };
 const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({ S: Object.assign({}, S), kind: A && A.kind }));
 if (hot && hot.ready) hot.ready(start); else start(hot && hot.data || {});
 })();
