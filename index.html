@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>ส่องกราฟ AI</title>
-<meta name="description" content="กราฟทองคำกับบิตคอยน์ราคาสด มีทีม AI ตัวเล็กวิ่งวาดสวิง สภาพคล่อง โซน FVG RSI และแผนเข้า SL TP ให้ดูบนกราฟ ใช้ฝึกอ่านกราฟ ไม่ใช่คำแนะนำการลงทุน">
+<meta name="description" content="กราฟทองคำกับบิตคอยน์ราคาสด มีทีม AI ตัวเล็กวิ่งวาดสวิง สภาพคล่อง โซน FVG RSI และแผนเข้า SL TP ให้ดูบนกราฟ พร้อมเรดาร์หาแผนทุกกราฟและปฏิทินข่าวแรง ใช้ฝึกอ่านกราฟ ไม่ใช่คำแนะนำการลงทุน">
 <meta property="og:title" content="ส่องกราฟ AI">
-<meta property="og:description" content="กราฟทองคำกับบิตคอยน์ราคาสด มีทีม AI ตัวเล็กวิ่งวาดสวิง สภาพคล่อง โซน FVG RSI และแผนเข้า SL TP ให้ดูบนกราฟ ใช้ฝึกอ่านกราฟ ไม่ใช่คำแนะนำการลงทุน">
+<meta property="og:description" content="กราฟทองคำกับบิตคอยน์ราคาสด มีทีม AI ตัวเล็กวิ่งวาดสวิง สภาพคล่อง โซน FVG RSI และแผนเข้า SL TP ให้ดูบนกราฟ พร้อมเรดาร์หาแผนทุกกราฟและปฏิทินข่าวแรง ใช้ฝึกอ่านกราฟ ไม่ใช่คำแนะนำการลงทุน">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://blackwingx007.github.io/Claude_god_graph/">
 <meta property="og:image" content="https://blackwingx007.github.io/Claude_god_graph/icon-512.png">
@@ -48,6 +48,11 @@ h1 canvas{width:34px;height:34px;margin:-2px}
 .seg{display:flex}
 .seg button{min-width:44px;height:44px;padding:0 9px;border:solid transparent;border-width:4px 0;background-clip:padding-box;border-radius:14px;color:var(--dim);font-weight:600;white-space:nowrap}
 .seg button[aria-pressed=true]{color:var(--ivory);background:var(--raise)}
+/* จุดของเรดาร์: ▲ เขียว = มีแผน LONG, ▼ แดง = SHORT, จุดกลม = อีกสินทรัพย์มีแผน */
+.seg button{position:relative}
+.seg button:not([data-p=""])[data-p]::after{content:"";position:absolute;top:2px;right:4px;width:9px;height:8px;background:var(--up);clip-path:polygon(50% 0,100% 100%,0 100%)}
+.seg button[data-p=S]::after{background:var(--down)!important;clip-path:polygon(0 0,100% 0,50% 100%)!important}
+.seg button[data-p=any]::after{background:var(--ivory)!important;clip-path:circle(3.5px)!important}
 .tools{grid-row:2;display:flex;align-items:center;justify-content:space-between;gap:4px;padding:0 8px 2px;border-bottom:1px solid var(--line)}
 #when{height:44px;padding:0 8px;border:solid transparent;border-width:4px 0;background-clip:padding-box;display:flex;align-items:center;gap:6px;font-weight:600;border-radius:14px;white-space:nowrap}
 #when svg{width:18px;height:18px;color:var(--dim)}
@@ -80,7 +85,9 @@ claude-share{--claude-color:var(--ink);--claude-background:transparent;--claude-
 @keyframes pop{from{opacity:0;transform:translateY(4px)}}
 #load{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;background:var(--bg);text-align:center;padding:24px}
 #load canvas{position:static;width:96px;height:96px}
-#toast{position:absolute;left:50%;bottom:38px;transform:translateX(-50%);background:var(--ivory);color:#16130b;font-weight:600;padding:8px 14px;border-radius:10px;width:max-content;max-width:calc(100% - 32px);text-align:center}
+#toast{display:flex;align-items:center;justify-content:center;gap:10px;position:absolute;z-index:1;left:50%;bottom:38px;transform:translateX(-50%);background:var(--ivory);color:#16130b;font-weight:600;padding:8px 14px;border-radius:10px;width:max-content;max-width:calc(100% - 32px);text-align:center}
+
+#toast button{flex:none;min-height:44px;margin:-4px -8px -4px 0;padding:0 14px;border-radius:9px;background:#16130b;color:var(--ivory)}
 
 /* ย้อนเวลา */
 #play{grid-row:4;display:grid;grid-template-columns:repeat(6,1fr) auto;align-items:center;padding:0 8px;border-top:1px solid var(--line)}
@@ -140,6 +147,9 @@ tr:first-child>*{border-top:0}
 th{color:var(--dim);font-size:13.5px}
 td:first-child,th:first-child{text-align:left}
 .lad td:nth-child(2){font-weight:600;font-size:16px}
+.news td{vertical-align:top}.news td:first-child small{display:block}.news td:last-child{width:1%;white-space:nowrap}
+.storm{background:var(--raise)}.storm .btn{background:#2c393c}section>b:first-child{display:block;font-weight:600;font-size:16px;margin-bottom:3px}
+a{color:var(--ivory);text-underline-offset:3px}
 .cal td:last-child{padding-left:12px;width:1%;white-space:nowrap}.cal td:first-child small{display:block}
 .big{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:4px}
 .big b{font:600 30px/1.1 var(--f)}
@@ -157,6 +167,8 @@ ul{list-style:none;margin:0;padding:0}
 .team b{font-weight:600}
 .team .wait{opacity:.35}
 .list button{width:100%;display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:12px;text-align:left;padding:10px 16px;min-height:64px;border-bottom:1px solid var(--line)}
+.list .ray{grid-template-columns:62px minmax(0,1fr) auto}
+section>.list{margin:0 -16px 10px}section>.list button:first-child{border-top:1px solid var(--line)}
 .list .ico{background:var(--raise);color:var(--ivory)}
 .list b{display:block;font-weight:600}.list small{color:var(--dim)}
 .sw{width:46px;height:27px;border-radius:14px;background:#2a3437;position:relative;flex:none;transition:background .15s}
@@ -278,12 +290,13 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px}d
 <div id="word" role="note" aria-live="polite" hidden></div>
 <input id="file" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" hidden aria-label="ไฟล์ CSV">
 
-<script src="engine.js?v=42c68155"></script>
-<script src="lab.js?v=42c68155"></script>
-<script src="chart.js?v=42c68155"></script>
-<script src="show.js?v=42c68155"></script>
-<script src="live.js?v=42c68155"></script>
-<script src="panel.js?v=42c68155"></script>
-<script src="app.js?v=42c68155"></script>
+<script src="engine.js?v=80324658"></script>
+<script src="lab.js?v=80324658"></script>
+<script src="news.js?v=80324658"></script>
+<script src="chart.js?v=80324658"></script>
+<script src="show.js?v=80324658"></script>
+<script src="live.js?v=80324658"></script>
+<script src="panel.js?v=80324658"></script>
+<script src="app.js?v=80324658"></script>
 </body>
 </html>

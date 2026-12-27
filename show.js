@@ -103,7 +103,7 @@ class Show {
 
   // วางป้ายไม่ให้ทับกัน: ป้ายสำคัญได้ที่ก่อน ที่เหลือขยับขึ้นลงหาช่องว่าง
   layout(c, ch, tags) {
-    const put = []; tags.sort((a, b) => b.pri - a.pri);
+    const put = ch.kept.slice(); tags.sort((a, b) => b.pri - a.pri);
     for (const g of tags) {
       const p = g.p; c.font = `600 ${p.size || 11.5}px ${FONT}`;
       const w = p.free ? c.measureText(p.text).width + 4 : c.measureText(p.text).width + 14 + (p.dot ? 9 : 0), h = p.free ? 13 : 19;
@@ -251,6 +251,17 @@ const Build = {
   lines(c, h, X, tx) {
     if (!X) return; cuts(h, X).forEach(q => cutLine(c, h, q, 1)); levels(X).forEach(q => levelLine(c, h, q, 1));
     const put = []; for (const p of levelPills(h, X, tx).concat(cutPills(h, X))) { if (p.y < (h.head || 0) + 11 || p.y > h.ph || put.some(q => Math.abs(q - p.y) < 18) && !p.free) continue; if (p.free) { c.font = `600 10.5px ${FONT}`; c.fillStyle = p.fg; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(p.text, p.x, p.y); h.spot(c, p.x, p.y - 6.5, c.measureText(p.text).width, 13, p.word); } else { put.push(p.y); h.spot(c, p.x, p.y - 9.5, h.pill(c, p.x, p.y, p.text, p), 19, p.word); } }
+  },
+  // เวลาข่าวแรง: เส้นตั้งตรงเวลาประกาศ (วาดในที่ว่างข้างหน้าด้วย) ชั้นฐานวาดเส้นแล้วจองที่ป้ายไว้ใน h.kept ชั้นบน (top) วาดป้าย · อันที่ใกล้ตอนนี้ได้ที่ก่อน · now = เวลาที่ดูอยู่
+  news(c, h, L, now, top) {
+    if (top) { for (const [x, y, X, Y, s, on, q] of h.kept) { h.pill(c, x, (y + Y) / 2, s, on ? { fg: '#14110a', bg: '#fff', align: 'left' } : { line: 'rgba(255,255,255,.45)', align: 'left' }); h.spot(c, x, y, X - x, Y - y, [['news', q]]); } return; }
+    c.lineWidth = 1; c.setLineDash([2, 3]); c.font = `600 11.5px ${FONT}`;
+    for (const q of L.slice().sort((a, b) => Math.abs(a.t - now) - Math.abs(b.t - now))) {
+      const on = q.t > now, X = h.XT(q.t), s = on ? `${q.k} ${h.stamp(q.t).slice(-5)}` : q.k, w = c.measureText(s).width + 14, y = h.ph - 26, x = clamp(X - w / 2, 3, h.pw - w - 3), l = Math.round(X) + 0.5;
+      c.strokeStyle = on ? 'rgba(255,255,255,.62)' : 'rgba(255,255,255,.3)'; c.beginPath(); c.moveTo(l, (h.head || 0) + 4); c.lineTo(l, h.ph); c.stroke();
+      if (X > -w / 2 && X < h.pw + w / 2 && !h.kept.some(r => x < r[2] + 3 && x + w > r[0] - 3)) h.kept.push([x, y - 9.5, x + w, y + 9.5, s, on, q]);
+    }
+    c.setLineDash([]);
   },
   // o: { plan, fut (จำนวนแท่งอนาคตที่เว้นไว้), from, wide, tx(ราคา→ข้อความ) }
   analysis(ch, r, o) {

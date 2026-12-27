@@ -114,6 +114,13 @@ E.known = function (list, end) {
 
 /* ---------- เตรียมข้อมูลครั้งเดียวต่อชุดราคา ---------- */
 E.RSI = { len: 14, top: 75, low: 25, warm: 50, back: 50 };        // top low = แรงสุดขั้วที่ใช้ตามแรง, warm = จำนวนแท่งก่อนที่ค่าจะนิ่งพอให้เชื่อ, back = นับว่า "เพิ่งสุดขั้ว" กี่แท่ง
+/* ทิศ 28 วัน ณ เวลา t: ราคาปิดของวันล่าสุดที่จบแล้ว เทียบกับ 28 แท่งวันก่อนหน้า · Y = ชุดแท่งวัน
+ * คืน { s: ทิศ, k: เปลี่ยนไปเท่าไร } หรือ null เมื่อแท่งวันไม่พอหรือเก่าเกินไป (ยังไม่ได้เติมถึงเวลานั้น) */
+E.WIND = 28;
+E.wind = function (Y, t) {
+  if (!Y || Y.n <= E.WIND) return null; let a = 0, b = Y.n; while (a < b) { const m = (a + b) >> 1; if (Y.t[m] + 86400 <= t) a = m + 1; else b = m; }
+  if (--a < E.WIND || t - Y.t[a] > 6 * 86400) return null; const k = Y.c[a] / Y.c[a - E.WIND] - 1; return { s: Math.sign(k), k };
+};
 const stepOf = D => { const m = new Map(); let best = 0, n = 0; for (let i = 1; i < D.n && i < 500; i++) { const d = D.t[i] - D.t[i - 1], k = (m.get(d) || 0) + 1; m.set(d, k); if (k > n) { n = k; best = d; } } return best; };      // ขนาดแท่ง = ระยะห่างที่เจอบ่อยสุด (ไฟล์ของผู้ใช้มีช่วงตลาดปิด)
 // RSI ของกรอบเวลาที่ใหญ่กว่า รวมจากแท่งของกราฟนี้เอง ค่าที่แท่ง i มาจากแท่งใหญ่ที่ปิดไปแล้วเท่านั้น
 const UPPER = [[3600, [3600, 14400]], [14400, [14400, 86400]], [86400, [86400]], [604800, [604800]]];
@@ -302,9 +309,10 @@ E.trendlineAt = function (K, end, dir, back) {
 };
 
 /* ---------- แผนเทรด ----------
- * ตามแรง (kind rsi): แท่งปิดที่ RSI ≥ 75 ซื้อตาม ≤ 25 ขายตาม เข้าทันที SL ห่าง 2 ATR มาก่อนแผนอื่นเสมอ
- * รอย่อ (kind zone gap): ตั้งออเดอร์รอในโซนหรือ FVG ต้องผ่านอย่างน้อย 6 จาก 8 ข้อข้างล่าง
- * เลือกกฎนี้จากราคาปี 2012–2023 แล้วสอบครั้งเดียวกับปี 2024–2026 ผลสอบอยู่ใน ODDS ของ panel.js แก้กฎแล้วต้องสอบใหม่
+ * ตามแรง (kind rsi): แท่งปิดที่ RSI ≥ 75 ซื้อตาม ≤ 25 ขายตาม เข้าทันที SL ห่าง 2 ATR เป้า 2R กับ 5R มาก่อนแผนอื่นเสมอ
+ *   ต้องไปทางเดียวกับทิศ 28 วัน (K.day = ฟังก์ชันที่คืนชุดแท่งวัน) ถ้าสวน against = true ไม่นับเป็นแผน · ไม่รู้ทิศ (wind = null) ใช้ RSI อย่างเดียว
+ * รอย่อ (kind zone gap): ตั้งออเดอร์รอในโซนหรือ FVG ต้องผ่านอย่างน้อย 6 จาก 8 ข้อข้างล่าง ทิศ 28 วันไม่ช่วยแผนชนิดนี้จึงไม่ใช้
+ * เลือกกฎจากราคาปี 2012–2023 แล้วสอบกับช่วงที่ไม่ได้ใช้เลือก ผลสอบอยู่ใน ODDS ของ panel.js แก้กฎแล้วต้องสอบใหม่
  */
 E.REASONS = {
   gap: 'จุดเข้าอยู่ใน FVG',
@@ -319,7 +327,7 @@ E.REASONS = {
 E.planAt = function (K, end, ctx) {
   const D = K.D, a = K.A[end], c = D.c[end], liq = ctx.liq, out = [];
   const hot = K.side[end], ago = end - K.hot[end], run = end < 12 ? NaN : (c - D.c[end - 12]) / (a * Math.sqrt(12));      // run = ราคาวิ่งไปแค่ไหนใน 12 แท่ง เทียบกับการเดินสุ่ม
-  if (hot && !ago && end >= E.RSI.warm) { const risk = 2 * a, at = k => c + hot * k * risk; out.push({ s: hot, kind: 'rsi', now: true, entry: c, sl: at(-1), tp1: at(2), tp2: at(3), tpk: '3R', risk, rr: 3, why: [], score: 0, dist: 0, rsi: K.rsi.v[end] }); }
+  if (hot && !ago && end >= E.RSI.warm) { const risk = 2 * a, at = k => c + hot * k * risk, wind = K.day ? E.wind(K.day(), D.t[end] + K.step) : null; out.push({ s: hot, kind: 'rsi', now: true, against: !!wind && wind.s === -hot, wind, entry: c, sl: at(-1), tp1: at(2), tp2: at(5), tpk: '5R', risk, rr: 5, why: [], score: 0, dist: 0, rsi: K.rsi.v[end] }); }
   for (const s of [1, -1]) {
     const areas = ctx.zones.filter(z => z.s === s).map(z => ({ kind: 'zone', src: z, top: z.top, bot: z.bot }))
       .concat(ctx.gaps.filter(g => g.s === s).map(g => ({ kind: 'gap', src: g, top: g.top, bot: g.bot, mid: (g.full[0] + g.full[1]) / 2 })));
@@ -342,10 +350,11 @@ E.planAt = function (K, end, ctx) {
       out.push({ s, kind: z.kind, area: z, entry, sl, tp1: entry + s * 2 * risk, tp2, tpk, risk, rr: Math.abs(tp2 - entry) / risk, why, score: why.length, dist: dist / a });
     }
   }
-  return out.sort((x, y) => !!y.now - !!x.now || y.score - x.score || x.dist - y.dist);
+  const hit = p => p.now && !p.against ? 1 : 0; return out.sort((x, y) => hit(y) - hit(x) || y.score - x.score || x.dist - y.dist);
 };
 E.MIN_SCORE = 6; E.WAIT = 36; E.HOLD = 288;                      // WAIT = ออเดอร์รอได้กี่แท่ง, HOLD = ถือได้ไม่เกินกี่แท่ง
-E.best = plans => plans.length && (plans[0].now || plans[0].score >= E.MIN_SCORE) ? plans[0] : null;
+E.ready = p => p.now ? !p.against : p.score >= E.MIN_SCORE;      // ผ่านเกณฑ์พอจะเสนอเป็นแผนไหม
+E.best = plans => plans.length && E.ready(plans[0]) ? plans[0] : null;
 
 E.analyze = function (K, end, full) {
   const D = K.D, r = { end, c: D.c[end], atr: K.A[end] };

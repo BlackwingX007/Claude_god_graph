@@ -29,7 +29,7 @@ class Chart {
     this.meta = { name: '', sub: '', dec: 2, tz: 7, step: 300 };
     this.top = 14; this.gap = 14; this.AX = 58; this.AY = 26;
     this.cross = null; this.painters = []; this.tween = null; this.vel = 0;
-    this.hits = [[], []]; this.extra = this.onGrab = null;  // กล่องของป้ายที่แตะอ่านคำอธิบายได้ [ชั้นฐาน, ชั้นบน] และกล่องเพิ่มจากหน้าเว็บ
+    this.hits = [[], []]; this.kept = []; this.extra = this.onGrab = null;  // กล่องของป้ายที่แตะอ่านคำอธิบายได้ [ชั้นฐาน, ชั้นบน], ที่ที่ป้ายของ AI ห้ามทับ และกล่องเพิ่มจากหน้าเว็บ
     this.dirty = true; this.live = false; this.onView = null; this.onHover = null; this.onTap = null;
     this.wipe = {};                                       // เวลาเริ่มเผยอินดิเคเตอร์แต่ละตัว
     this.now = null; this.left = null;                    // แท่งที่ยังไม่ปิด { i, t, o, h, l, c } และตัวนับถอยหลัง (เฉพาะราคาสด)
@@ -39,6 +39,7 @@ class Chart {
 
   /* ---------- พิกัด ---------- */
   X(i) { return (i - this.l + 0.5) * this.bw; }
+  XT(t) { const i = this.index(t); return this.X(i) - this.bw / 2 + (t - this.D.t[i]) / this.meta.step * this.bw; }      // ตำแหน่งของเวลา t พอดี ใช้ได้ทั้งในแท่งและในที่ว่างข้างหน้า
   I(x) { return x / this.bw + this.l - 0.5; }
   Y(p) { return this.y0 + (this.hi - p) / (this.hi - this.lo) * (this.y1 - this.y0); }
   P(y) { return this.hi - (y - this.y0) / (this.y1 - this.y0) * (this.hi - this.lo); }
@@ -109,7 +110,7 @@ class Chart {
   /* ---------- วาดชั้นฐาน ---------- */
   paint(t) {
     const c = this.b, D = this.D, { pw, ph, W, H, dpr } = this;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0); this.hits[0] = [];
+    c.setTransform(dpr, 0, 0, dpr, 0, 0); this.hits[0] = []; this.kept = [];
     c.fillStyle = COL.bg; c.fillRect(0, 0, W, H);
     this.watermark(c);
     this.axes(c);
@@ -144,7 +145,7 @@ class Chart {
   axes(c) {
     const { pw, ph, foot, W } = this, span = this.hi - this.lo, h = this.y1 - this.y0;
     let st = Math.pow(10, Math.floor(Math.log10(span / Math.max(2, h / 52))));
-    for (const m of [1, 2, 2.5, 5, 10]) if (span / (st * m) <= h / 46) { st *= m; break; }
+    for (const m of [1, 2, 2.5, 5, 10, 20, 25, 50]) if (span / (st * m) <= Math.max(1.6, h / 46)) { st *= m; break; }      // กราฟเตี้ยมาก (จอเล็กเปิดแผงอยู่) ให้เหลือหนึ่งถึงสองเลข ไม่ให้ทับกัน
     const dec = st >= 1 && st % 1 === 0 ? 0 : st >= 0.1 ? 1 : 2;
     c.font = `500 11.5px ${FONT}`; c.textBaseline = 'middle'; c.textAlign = 'left'; c.lineWidth = 1;
     for (let p = Math.ceil(this.P(ph) / st) * st; p <= this.P(0); p += st) {
@@ -245,6 +246,7 @@ class Chart {
   under(c, a, z, t) {
     const S = this.series, N = this.ind;
     if (N.time && S.time) this.reveal(c, 'time', t, () => S.time(c, this));
+    if (N.news && S.news) this.reveal(c, 'news', t, () => S.news(c, this));
     if (N.zones && S.zones) this.reveal(c, 'zones', t, () => {
       for (const q of S.zones(this.end)) {
         const x = this.X(q.i), y = this.Y(q.top), h = Math.max(2, this.Y(q.bot) - y); if (x > this.pw) continue;
@@ -329,6 +331,7 @@ class Chart {
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H); this.hits[1] = [];
     let more = false;
     for (const p of this.painters) if (p.paint(c, this, t)) more = true;
+    if (this.kept.length && this.series.news) this.series.news(c, this, true);      // ป้ายข่าวอยู่บนสุด กล่องแผนจะได้ไม่บัง
     if (this.cross) this.drawCross(c);
     return more;
   }
