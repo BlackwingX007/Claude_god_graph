@@ -113,7 +113,7 @@ E.known = function (list, end) {
 };
 
 /* ---------- เตรียมข้อมูลครั้งเดียวต่อชุดราคา ---------- */
-E.RSI = { len: 14, top: 75, low: 25, warm: 50, back: 50 };        // top low = แรงสุดขั้วที่ใช้ตามแรง, warm = จำนวนแท่งก่อนที่ค่าจะนิ่งพอให้เชื่อ, back = นับว่า "เพิ่งสุดขั้ว" กี่แท่ง
+E.RSI = { len: 14, top: 75, low: 25, warm: 50, back: 50, sl: 4, room: 0.15 };        // top low = แรงสุดขั้วที่ใช้ตามแรง, warm = จำนวนแท่งก่อนที่ค่าจะนิ่งพอให้เชื่อ, back = นับว่า "เพิ่งสุดขั้ว" กี่แท่ง
 /* ทิศ 28 วัน ณ เวลา t: ราคาปิดของวันล่าสุดที่จบแล้ว เทียบกับ 28 แท่งวันก่อนหน้า · Y = ชุดแท่งวัน
  * คืน { s: ทิศ, k: เปลี่ยนไปเท่าไร } หรือ null เมื่อแท่งวันไม่พอหรือเก่าเกินไป (ยังไม่ได้เติมถึงเวลานั้น) */
 E.WIND = 28;
@@ -309,7 +309,8 @@ E.trendlineAt = function (K, end, dir, back) {
 };
 
 /* ---------- แผนเทรด ----------
- * ตามแรง (kind rsi): แท่งปิดที่ RSI ≥ 75 ซื้อตาม ≤ 25 ขายตาม เข้าทันที SL ห่าง 2 ATR เป้า 2R กับ 5R มาก่อนแผนอื่นเสมอ
+ * ตามแรง (kind rsi): แท่งปิดที่ RSI ≥ 75 ซื้อตาม ≤ 25 ขายตาม เข้าทันที SL ห่าง 4 ATR (E.RSI.sl) เป้า 2R กับ 5R มาก่อนแผนอื่นเสมอ
+ *   แผนขายที่ SL ห่างเกิน 15% ของราคาไม่เสนอ (E.RSI.room): TP1 ต้องให้ราคาลงเกิน 30% ก่อนปี 2024 ถึงเป้าแค่ 15 จาก 214 ไม้ เฉลี่ย −0.44R ช่วงสอบก็ขาดทุน
  *   ต้องไปทางเดียวกับทิศ 28 วัน (K.day = ฟังก์ชันที่คืนชุดแท่งวัน) ถ้าสวน against = true ไม่นับเป็นแผน · ไม่รู้ทิศ (wind = null) ใช้ RSI อย่างเดียว
  * รอย่อ (kind zone gap): ตั้งออเดอร์รอในโซนหรือ FVG ต้องผ่านอย่างน้อย 6 จาก 8 ข้อข้างล่าง ทิศ 28 วันไม่ช่วยแผนชนิดนี้จึงไม่ใช้
  * เลือกกฎจากราคาปี 2012–2023 แล้วสอบกับช่วงที่ไม่ได้ใช้เลือก ผลสอบอยู่ใน ODDS ของ panel.js แก้กฎแล้วต้องสอบใหม่
@@ -327,7 +328,11 @@ E.REASONS = {
 E.planAt = function (K, end, ctx) {
   const D = K.D, a = K.A[end], c = D.c[end], liq = ctx.liq, out = [];
   const hot = K.side[end], ago = end - K.hot[end], run = end < 12 ? NaN : (c - D.c[end - 12]) / (a * Math.sqrt(12));      // run = ราคาวิ่งไปแค่ไหนใน 12 แท่ง เทียบกับการเดินสุ่ม
-  if (hot && !ago && end >= E.RSI.warm) { const risk = 2 * a, at = k => c + hot * k * risk, wind = K.day ? E.wind(K.day(), D.t[end] + K.step) : null; out.push({ s: hot, kind: 'rsi', now: true, against: !!wind && wind.s === -hot, wind, entry: c, sl: at(-1), tp1: at(2), tp2: at(5), tpk: '5R', risk, rr: 5, why: [], score: 0, dist: 0, rsi: K.rsi.v[end] }); }
+  if (hot && !ago && end >= E.RSI.warm) {
+    const risk = E.RSI.sl * a, at = k => c + hot * k * risk;
+    if (risk > c * (hot < 0 ? E.RSI.room : 1 - E.FLOOR)) ctx.deep = { s: hot, rsi: K.rsi.v[end], part: risk / c };      // ราคาแกว่งแรงเกินไป ไม่เสนอ เก็บไว้บอกเหตุผล
+    else { const wind = K.day ? E.wind(K.day(), D.t[end] + K.step) : null; out.push({ s: hot, kind: 'rsi', now: true, against: !!wind && wind.s === -hot, wind, entry: c, sl: at(-1), tp1: at(2), tp2: at(5), tpk: '5R', risk, rr: 5, why: [], score: 0, dist: 0, rsi: K.rsi.v[end] }); }
+  }
   for (const s of [1, -1]) {
     const areas = ctx.zones.filter(z => z.s === s).map(z => ({ kind: 'zone', src: z, top: z.top, bot: z.bot }))
       .concat(ctx.gaps.filter(g => g.s === s).map(g => ({ kind: 'gap', src: g, top: g.top, bot: g.bot, mid: (g.full[0] + g.full[1]) / 2 })));
@@ -343,15 +348,17 @@ E.planAt = function (K, end, ctx) {
       let tp2 = NaN, tpk = '';
       for (const p of (s > 0 ? liq.bsl : liq.ssl)) if ((p.p - entry) * s >= 2.2 * risk && (p.p - c) * s >= 0.5 * a) { tp2 = p.p; tpk = s > 0 ? 'BSL' : 'SSL'; break; }
       if (!(Math.abs(tp2 - entry) <= 8 * risk)) { tp2 = entry + s * 3 * risk; tpk = '3R'; if ((tp2 - c) * s < 0.5 * a) continue; }      // เป้าที่ราคาผ่านไปแล้วหรือจ่อถึงอยู่ แผนจะตายทันที ไม่ต้องเสนอ
+      const tp1 = entry + s * 2 * risk; if (Math.min(sl, tp1, tp2) < E.FLOOR * entry) continue;
       const gap = z.kind === 'gap', ok = {
         gap, aged: gap && end - z.src.i >= 6, stack: areas.some(q => q.kind !== z.kind && q.bot <= z.top && q.top >= z.bot), near: dist / a <= 1,
         rsi: hot === s && ago <= E.RSI.back, big: K.up.some(u => (u.v[end] - 50) * s >= 20), calm: run * s > -1 && !(hot === -s && ago <= 8), fresh: gap || z.src.tests < 2
       }, why = Object.keys(E.REASONS).filter(k => ok[k]);
-      out.push({ s, kind: z.kind, area: z, entry, sl, tp1: entry + s * 2 * risk, tp2, tpk, risk, rr: Math.abs(tp2 - entry) / risk, why, score: why.length, dist: dist / a });
+      out.push({ s, kind: z.kind, area: z, entry, sl, tp1, tp2, tpk, risk, rr: Math.abs(tp2 - entry) / risk, why, score: why.length, dist: dist / a });
     }
   }
   const hit = p => p.now && !p.against ? 1 : 0; return out.sort((x, y) => hit(y) - hit(x) || y.score - x.score || x.dist - y.dist);
 };
+E.FLOOR = 0.2;                                                   // ทุกราคาในแผนต้องไม่ต่ำกว่า 20% ของจุดเข้า: เป้าที่ต้องให้ราคาลงเกิน 80% ไม่เคยถึงเลยตั้งแต่ปี 2018 (0 จาก 712 ไม้)
 E.MIN_SCORE = 6; E.WAIT = 36; E.HOLD = 288;                      // WAIT = ออเดอร์รอได้กี่แท่ง, HOLD = ถือได้ไม่เกินกี่แท่ง
 E.ready = p => p.now ? !p.against : p.score >= E.MIN_SCORE;      // ผ่านเกณฑ์พอจะเสนอเป็นแผนไหม
 E.best = plans => plans.length && E.ready(plans[0]) ? plans[0] : null;

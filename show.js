@@ -111,9 +111,10 @@ class Show {
       let x = p.align === 'left' ? p.x : p.align === 'right' ? p.x - w : p.x - w / 2; if (x + w < 0 || x > ch.pw) continue; x = clamp(x, 3, ch.pw - w - 3);
       // ch.head = ความสูงของแถบราคาแท่งมุมบน ป้ายต้องอยู่ใต้แถบนั้น · p.lo p.hi = เขตที่ป้ายนี้ห้ามออก เช่น SL ต้องอยู่ถูกฝั่งของจุดเข้า
       const lid = (ch.head || 0) + h / 2 + 2, floor = ch.ph - h / 2 - 2, lo = Math.max(lid, p.lo == null ? lid : p.lo), hi = Math.min(floor, p.hi == null ? floor : p.hi), y0 = clamp(p.y, lid, floor); let y = null;
-      for (const d of p.free ? [0, p.dy || 0, 12, -12] : p.near ? [0, -10, 10, -20, 20] : NUDGE) {
-        const q = y0 + d; if (q < lo || q > hi) continue;
-        if (!put.some(r => x < r[2] + 2 && x + w > r[0] - 2 && q - h / 2 < r[3] + 1 && q + h / 2 > r[1] - 1)) { y = q; break; }
+      const free = (u, q) => !put.some(r => u < r[2] + 2 && u + w > r[0] - 2 && q - h / 2 < r[3] + 1 && q + h / 2 > r[1] - 1);
+      for (const u of p.alt == null ? [x] : [x, clamp(p.alt, 3, ch.pw - w - 3)]) {      // alt = ที่สำรอง ใช้เมื่อขยับขึ้นลงจากที่เดิมแล้วยังไม่มีช่อง
+        const d = (p.free ? [0, p.dy || 0, 12, -12] : p.near ? [0, -10, 10, -20, 20] : NUDGE).find(d => y0 + d >= lo && y0 + d <= hi && free(u, y0 + d));
+        if (d !== undefined) { x = u; y = y0 + d; break; }
       }
       if (y === null) continue; put.push([x, y - h / 2, x + w, y + h / 2]);
       if (g.a <= 0) continue; if (g.a > 0.3) ch.spot(c, x, y - h / 2, w, h, p.word); c.save(); c.globalAlpha = g.a;
@@ -306,24 +307,26 @@ const Build = {
       I.push({ ag: 'rsi', at: 1600, ms: 620, say: 'rsi', lin: true, cur: k => { const i = mix(i0, n0, ease(k)), v = ch.ph < ch.foot ? ch.rsiAt(Math.round(i)) : NaN; return isNaN(v) ? [H ? H.i : i, top(i)] : [i, ch.P(ch.R(v))]; }, draw: () => {},
         pills: h => H ? [{ word: [['peak', { s: H.s, v: H.v, t: D.t[H.i] }]], x: h.X(H.i), y: h.Y(H.s > 0 ? D.h[H.i] : D.l[H.i]) - H.s * 26, text: `RSI ${H.v.toFixed(0)}`, fg: COL.rsi, line: COL.rsi, size: 10.5, pri: 2.5, k: 0.1 }] : [] });
     }
-    if (p) Build.plan(I, r, p, o, 2350);
+    if (p) Build.plan(I, r, p, o, 2350, ch);
     else I.push({ ag: 'plan', at: 2300, ms: 420, say: 'plan', cur: () => [n0 + 1, c0], draw: (c, h) => dot(c, h.X(n0), h.Y(c0), 3.4, TEAM.plan.col), pills: h => [{ word: [['wait', { a: r.gone ? 'รอแท่งนี้ปิด' : 'ยังไม่ผ่านเกณฑ์', gone: !!r.gone }]], x: h.X(n0) + 10, y: h.Y(c0), text: big ? r.gone ? `${{ ran: 'ราคาวิ่งไปแล้ว', hit: 'แผนถูกแตะไปแล้ว', sl: 'แผนโดน SL ไปแล้ว' }[r.gone.how]} รอแท่งนี้ปิด` : 'ยังไม่มีแผนที่ผ่านเกณฑ์' : r.gone ? 'รอแท่งนี้ปิด' : 'ยังไม่ผ่านเกณฑ์', bg: '#f4ead2', fg: '#16130b', size: 13, align: 'left', pri: 10 }] });
     I.pick = { sup, dem, gd, gu, ssl: pickL(r.liq.ssl, -1), bsl: pickL(r.liq.bsl, 1) };       // ให้ข้อความในแผงพูดถึงชิ้นเดียวกับที่วาด
     return I;
   },
 
-  plan(I, r, p, o, t0) {
+  plan(I, r, p, o, t0, ch) {
     const e = r.end, x0 = e + 1.6, x1 = e + o.fut - 2.5, up = p.s > 0, G = COL.up, Rd = COL.down, tx = o.tx;
     const box = (c, h, a, b, k, col, strong) => { const xa = h.X(x0), xb = h.X(x1), ya = h.Y(a), yb = h.Y(mix(a, b, k)), g = c.createLinearGradient(0, ya, 0, h.Y(b)); g.addColorStop(0, rgba(col, 0.1)); g.addColorStop(1, rgba(col, strong)); c.fillStyle = g; c.fillRect(xa, Math.min(ya, yb), xb - xa, Math.abs(yb - ya)); c.strokeStyle = rgba(col, 0.5); c.lineWidth = 1; c.strokeRect(xa, Math.min(ya, yb), xb - xa, Math.abs(yb - ya)); c.fillStyle = rgba(col, k); c.fillRect(xa, yb - 1, xb - xa, 2); };
-    const far = h => h.X(x1) - 5, inside = Math.abs(p.tp1 - p.entry) < Math.abs(p.tp2 - p.entry) * 0.94;
-    I.push({ ag: 'plan', at: t0, ms: 340, say: 'plan', cur: k => [mix(x0, x1, k), p.entry], draw: (c, h, k) => hline(c, h, x0, mix(x0, x1, k), p.entry, '#ffffff', { w: 2 }), pills: h => [{ word: [['Entry', { p: p.entry, plan: p }]], x: far(h), y: h.Y(p.entry), text: 'Entry ' + tx(p.entry), fg: '#fff', line: '#fff', align: 'right', pri: 9 }] });
-    I.push({ ag: 'plan', at: t0 + 430, ms: 360, cur: k => [x1, mix(p.entry, p.sl, k)], draw: (c, h, k) => box(c, h, p.entry, p.sl, k, Rd, 0.6), pills: h => [{ word: [['SL', { p: p.sl, plan: p }]], x: far(h), y: h.Y(p.sl) + (up ? 1 : -1) * 2, text: 'SL ' + tx(p.sl), fg: COL.downInk, line: Rd, align: 'right', pri: 8.6, [up ? 'lo' : 'hi']: h.Y(p.entry) + (up ? 10 : -10) }] });
-    I.push({ ag: 'plan', at: t0 + 880, ms: 520, cur: k => [x1, mix(p.entry, p.tp2, k)], draw: (c, h, k) => { box(c, h, p.entry, p.tp2, k, G, 0.5); if (inside && k > 0.5) { c.globalAlpha *= (k - 0.5) * 2; const y = Math.round(h.Y(p.tp1)) + 0.5; c.setLineDash([5, 4]); c.strokeStyle = COL.upInk; c.lineWidth = 1.5; c.beginPath(); c.moveTo(h.X(x0), y); c.lineTo(h.X(x1), y); c.stroke(); c.setLineDash([]); } },
-      pills: h => [{ word: [[inside ? 'TP2' : 'TP', { p: p.tp2, k: p.tpk, now: p.now }]], x: far(h), y: h.Y(p.tp2), text: (inside ? 'TP2 ' : 'TP ') + tx(p.tp2), fg: COL.upInk, line: G, align: 'right', pri: 8, [up ? 'hi' : 'lo']: h.Y(p.entry) + (up ? -10 : 10) }].concat(inside ? [{ word: [['TP1', { p: p.tp1 }]], x: far(h), y: h.Y(p.tp1), text: 'TP1 ' + tx(p.tp1), fg: COL.upInk, line: rgba(G, 0.7), align: 'right', pri: 7, [up ? 'hi' : 'lo']: h.Y(p.entry) + (up ? -10 : 10) }] : []) });
-    const w = x1 - x0, c0 = o.now ? o.now.c : r.c, P = [[o.now ? e + 1 : e + 0.6, c0], p.now ? [x0 + w * 0.3, mix(c0, p.tp2, 0.4)] : [x0 + w * 0.3, p.entry],      // แผนตามแรงเข้าเลย เส้นจึงไม่แวะที่จุดเข้า
-      [x0 + w * (o.wide ? 0.6 : 0.52), p.tp2 - p.s * Math.abs(p.tp2 - p.entry) * 0.03]];
-    let R = null; I.push({ ag: 'plan', at: t0 + 1500, ms: 780, cur: k => { const a = P[0], b = P[1], d = P[2]; return k < 0.4 ? [mix(a[0], b[0], k / 0.4), mix(a[1], b[1], out(k / 0.4))] : [mix(b[0], d[0], (k - 0.4) / 0.6), mix(b[1], d[1], Math.pow((k - 0.4) / 0.6, 1.5))]; },
-      draw: (c, h, k) => { R = curve(h, P); arrow(c, R, k, '#ffffff', '#4df0b0', 2.4); }, pills: h => [{ word: [[up ? 'LONG' : 'SHORT', { rr: p.rr }]], x: h.X(x0) + 2, y: h.Y(p.sl) + (up ? 18 : -18), text: (up ? '▲ LONG' : '▼ SHORT') + ' 1:' + p.rr.toFixed(1), bg: up ? '#22b581' : '#e23a4b', fg: '#fff', align: 'left', k: 0.8, pri: 8.3, [up ? 'lo' : 'hi']: h.Y(p.sl) + (up ? -4 : 4) }] });
+    // TP2 อยู่นอกจอ (ไกลหรือผู้ใช้ซูม): กล่องกับลูกศรไปถึงขอบ ป้ายเกาะขอบไว้
+    const lip = h => up ? (h.head || 0) + 14 : h.ph - 14, hid = h => { const v = h.P(lip(h)); return (p.tp2 - v) * p.s > 0 && (v - p.entry) * p.s > 0; }, goal = h => hid(h) ? h.P(lip(h)) : p.tp2, away = h => up ? h.Y(p.tp2) < (h.head || 0) : h.Y(p.tp2) > h.ph;
+    const far = h => h.X(x1) - 5, alt = h => h.X(x1) + 6, inside = Math.abs(p.tp1 - p.entry) < Math.abs(p.tp2 - p.entry) * 0.94;
+    I.push({ ag: 'plan', at: t0, ms: 340, say: 'plan', cur: k => [mix(x0, x1, k), p.entry], draw: (c, h, k) => hline(c, h, x0, mix(x0, x1, k), p.entry, '#ffffff', { w: 2 }), pills: h => [{ word: [['Entry', { p: p.entry, plan: p }]], x: far(h), alt: alt(h), y: h.Y(p.entry), text: 'Entry ' + tx(p.entry), fg: '#fff', line: '#fff', align: 'right', pri: 9 }] });
+    I.push({ ag: 'plan', at: t0 + 430, ms: 360, cur: k => [x1, mix(p.entry, p.sl, k)], draw: (c, h, k) => box(c, h, p.entry, p.sl, k, Rd, 0.6), pills: h => [{ word: [['SL', { p: p.sl, plan: p }]], x: far(h), alt: alt(h), y: h.Y(p.sl) + (up ? 1 : -1) * 2, text: 'SL ' + tx(p.sl), fg: COL.downInk, line: Rd, align: 'right', pri: 8.6, [up ? 'lo' : 'hi']: h.Y(p.entry) + (up ? 10 : -10) }] });
+    I.push({ ag: 'plan', at: t0 + 880, ms: 520, cur: k => [x1, mix(p.entry, goal(ch), k)], draw: (c, h, k) => { box(c, h, p.entry, p.tp2, k, G, 0.5); if (inside && k > 0.5) { c.globalAlpha *= (k - 0.5) * 2; const y = Math.round(h.Y(p.tp1)) + 0.5; c.setLineDash([5, 4]); c.strokeStyle = COL.upInk; c.lineWidth = 1.5; c.beginPath(); c.moveTo(h.X(x0), y); c.lineTo(h.X(x1), y); c.stroke(); c.setLineDash([]); } },
+      pills: h => [{ word: [[inside ? 'TP2' : 'TP', { p: p.tp2, k: p.tpk, now: p.now }]], x: far(h), alt: alt(h), y: h.Y(goal(h)), text: (inside ? 'TP2 ' : 'TP ') + tx(p.tp2) + (away(h) ? up ? ' ↑' : ' ↓' : ''), fg: COL.upInk, line: G, align: 'right', pri: 8, [up ? 'hi' : 'lo']: h.Y(p.entry) + (up ? -10 : 10) }].concat(inside ? [{ word: [['TP1', { p: p.tp1 }]], x: far(h), alt: alt(h), y: h.Y(p.tp1), text: 'TP1 ' + tx(p.tp1), fg: COL.upInk, line: rgba(G, 0.7), align: 'right', pri: 7, [up ? 'hi' : 'lo']: h.Y(p.entry) + (up ? -10 : 10) }] : []) });
+    const w = x1 - x0, c0 = o.now ? o.now.c : r.c, way = h => { const z = goal(h); return [[o.now ? e + 1 : e + 0.6, c0], p.now ? [x0 + w * 0.3, mix(c0, z, 0.4)] : [x0 + w * 0.3, p.entry],      // แผนตามแรงเข้าเลย เส้นจึงไม่แวะที่จุดเข้า
+      [x0 + w * (o.wide ? 0.6 : 0.52), z - p.s * Math.abs(z - p.entry) * 0.03]]; };
+    let R = null; I.push({ ag: 'plan', at: t0 + 1500, ms: 780, cur: k => { const [a, b, d] = way(ch); return k < 0.4 ? [mix(a[0], b[0], k / 0.4), mix(a[1], b[1], out(k / 0.4))] : [mix(b[0], d[0], (k - 0.4) / 0.6), mix(b[1], d[1], Math.pow((k - 0.4) / 0.6, 1.5))]; },
+      draw: (c, h, k) => { R = curve(h, way(h)); arrow(c, R, k, '#ffffff', '#4df0b0', 2.4); }, pills: h => [{ word: [[up ? 'LONG' : 'SHORT', { rr: p.rr }]], x: h.X(x0) + 2, y: h.Y(p.sl) + (up ? 18 : -18), text: (up ? '▲ LONG' : '▼ SHORT') + ' 1:' + p.rr.toFixed(1), bg: up ? '#22b581' : '#e23a4b', fg: '#fff', align: 'left', k: 0.8, pri: 8.3, [up ? 'lo' : 'hi']: h.Y(p.sl) + (up ? -4 : 4) }] });
   },
 
   elliott(ch, w, o) {

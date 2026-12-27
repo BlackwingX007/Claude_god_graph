@@ -174,7 +174,7 @@ async function year(say) {                                     // ทั้ง�
   d.year[tf] = await new Promise(ok => {
     const day = joined(s) ? d.day.D : null, local = () => setTimeout(() => { const K = E.prepare(tf === 300 ? d.all : E.resample(d.all, tf)), Y = day || E.resample(d.all, DAY); K.day = () => Y; ok(E.study(K)); }, 30);
     try {
-      const w = new Worker('worker.js?v=25ed663f'); w.onerror = () => { w.terminate(); local(); };
+      const w = new Worker('worker.js?v=0744fc07'); w.onerror = () => { w.terminate(); local(); };
       w.onmessage = e => { if (e.data.done) { w.terminate(); ok(e.data.done); } else say(`ทดสอบไปแล้ว ${Math.round(e.data.p * 100)}%`); };
       w.postMessage({ id: 1, D: d.all, sec: tf, step: 300, day });
     } catch (e) { local(); }
@@ -398,11 +398,16 @@ function tap(p, pad) {                                         // แตะป�
 /* ---------- AI: วิเคราะห์ นับคลื่น ฉากทัศน์ เทียบอดีต ---------- */
 function drop() { A = null; show.clear(); chart.keep = []; closePop(); }
 function pickPlan(r, side) { return side ? (side > 0 ? r.long : r.short) : r.plan; }
-const chase = p => p.entry + p.s * 0.25 * p.risk;                // แผนตามแรง: ราคาวิ่งเลยตรงนี้ไปแล้วไม่ไล่ เพราะได้ต่อเสียเริ่มไม่คุ้ม
+const chase = p => p.entry + p.s * p.risk / 8;                   // แผนตามแรง: ราคาวิ่งเลยตรงนี้ (0.5 ATR) ไปแล้วไม่ไล่ เพราะได้ต่อเสียเริ่มไม่คุ้ม
 // แท่งที่ยังไม่ปิด (q) ทำให้แผนใช้ไม่ได้แล้วหรือยัง: แผนรอย่อต้องยังไม่ถูกแตะ แผนตามแรงต้องยังไม่โดน SL ไม่ถึงเป้า และราคายังไม่วิ่งเลยไป
 function gone(p, q) {
   const back = (p.s > 0 ? q.l : q.h), far = p.s > 0 ? q.h : q.l, by = (a, b) => (a - b) * p.s;
   return p.now ? by(back, p.sl) <= 0 ? 'sl' : by(far, p.tp1) >= 0 || by(q.c, chase(p)) > 0 ? 'ran' : '' : by(back, p.entry) <= 0 ? 'hit' : by(far, p.tp2) >= 0 ? 'ran' : '';
+}
+// ราคาที่ต้องเห็นบนจอ: จุดเข้า SL TP1 เสมอ · TP2 ไกลจนแท่งเทียนเหลือนิดเดียวไม่ต้องอยู่ในจอ ป้ายจะเกาะขอบไว้พร้อมลูกศร (show.js)
+function inView(p) {
+  const D = G.D, L = [p.entry, p.sl, p.tp1]; let hi = Math.max(...L), lo = Math.min(...L); for (let i = Math.max(0, Math.floor(V.from)); i <= G.end; i++) { if (D.h[i] > hi) hi = D.h[i]; if (D.l[i] < lo) lo = D.l[i]; }
+  return (Math.max(hi, p.tp2) - Math.min(lo, p.tp2)) / (hi - lo) <= Math.max(1.25, chart.ph / 300) ? L.concat(p.tp2) : L;
 }
 const alive = (plans, q) => q ? plans.filter(p => !gone(p, q)) : plans;
 function ai(o) {
@@ -413,7 +418,7 @@ function ai(o) {
   }
   const p = pickPlan(r, o.side); A = { kind: 'ai', r, plan: p, side: o.side || 0, end: G.end, t: G.D.t[G.end] + S.tf, said: new Set(), ready: !!o.quick, mid: !!q }; A.wind = E.wind(G.K.day(), A.t); A.time = timeline(); legend(null);
   const leg = r.leg ? G.end - r.leg.a.i + 6 : 0; shape(clamp(leg, w ? 120 : 70, w ? 200 : 112), w ? 205 : 112); look(o.quick ? 260 : 650);
-  chart.keep = p ? [p.entry, p.sl, p.tp1, p.tp2] : [];
+  chart.keep = p ? inView(p) : [];
   const I = Build.analysis(chart, r, { plan: p, fut: V.fut, from: V.from, wide: w, tx, time: A.time, now: q }); A.pick = I.pick;
   if (o.swap) for (const it of I) it.at = it.ag === 'plan' ? it.at - 2350 : it.at - 1e5;           // สลับฝั่ง: เล่นเฉพาะแผน
   A.text = Panel.team(A);
