@@ -249,6 +249,8 @@ class Chart {
 
   under(c, a, z, t) {
     const S = this.series, N = this.ind;
+    if (S.open) S.open(c, this);
+    if (N.reach && S.reach) this.reveal(c, 'reach', t, () => S.reach(c, this));
     if (N.time && S.time) this.reveal(c, 'time', t, () => S.time(c, this));
     if (N.news && S.news) this.reveal(c, 'news', t, () => S.news(c, this));
     if (N.zones && S.zones) this.reveal(c, 'zones', t, () => {

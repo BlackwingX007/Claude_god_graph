@@ -10,7 +10,7 @@ const TEAM = {
   swing: { name: 'สวิง', col: '#c9ef52' }, liq: { name: 'สภาพคล่อง', col: '#62c6ff' }, zone: { name: 'โซน', col: '#ff9f4d' },
   gap: { name: 'ช่องว่าง', col: '#b1a0ff' }, fibo: { name: 'ฟีโบ', col: '#ffd45e' }, trend: { name: 'เส้นเทรนด์', col: '#62e6da' },
   plan: { name: 'วางแผน', col: '#ff83b3' }, wave: { name: 'นับคลื่น', col: '#c9ef52' }, twin: { name: 'เทียบอดีต', col: '#b1a0ff' }, fork: { name: 'ฉากทัศน์', col: '#ff9f4d' },
-  time: { name: 'ไทม์ไลน์', col: '#a9bdd6' }, rsi: { name: 'RSI', col: COL.rsi }, claude: { name: 'Claude', col: '#f4ead2' }
+  time: { name: 'ไทม์ไลน์', col: '#a9bdd6' }, reach: { name: 'กรอบราคา', col: '#f7d9bd' }, rsi: { name: 'RSI', col: COL.rsi }, claude: { name: 'Claude', col: '#f4ead2' }
 };
 
 /* ---------- ตัวละคร: แว่นขยายมีชีวิต รูปทรงบอกหน้าที่ ---------- */
@@ -24,6 +24,7 @@ const SHAPE = {                                                  // วาดท
   plan(c) { c.arc(0, 0.04, 0.82, 0, TAU); c.moveTo(-0.8, -0.1); c.lineTo(-0.74, -1.06); c.lineTo(-0.16, -0.72); c.moveTo(0.16, -0.72); c.lineTo(0.74, -1.06); c.lineTo(0.8, -0.1); },
   wave(c) { c.moveTo(-0.84, 0.8); c.lineTo(-0.84, -0.5); c.lineTo(-0.56, -1.02); c.lineTo(-0.28, -0.56); c.lineTo(0, -1.18); c.lineTo(0.28, -0.56); c.lineTo(0.56, -1.02); c.lineTo(0.84, -0.5); c.lineTo(0.84, 0.8); c.closePath(); },
   time(c) { rr2(c, -0.84, -1.12, 1.68, 0.3, 0.13); c.moveTo(-0.7, -0.86); c.lineTo(0.7, -0.86); c.bezierCurveTo(0.7, -0.3, 0.5, -0.02, 0.34, 0.1); c.bezierCurveTo(0.5, 0.2, 0.7, 0.42, 0.7, 0.84); c.lineTo(-0.7, 0.84); c.bezierCurveTo(-0.7, 0.42, -0.5, 0.2, -0.34, 0.1); c.bezierCurveTo(-0.5, -0.02, -0.7, -0.3, -0.7, -0.86); rr2(c, -0.84, 0.8, 1.68, 0.3, 0.13); },
+  reach(c) { c.moveTo(-0.8, -0.5); c.lineTo(0.62, -0.98); c.quadraticCurveTo(0.92, -1.06, 0.92, -0.76); c.lineTo(0.92, 0.76); c.quadraticCurveTo(0.92, 1.06, 0.62, 0.98); c.lineTo(-0.8, 0.5); c.quadraticCurveTo(-1.02, 0.4, -1.02, 0.16); c.lineTo(-1.02, -0.16); c.quadraticCurveTo(-1.02, -0.4, -0.8, -0.5); c.closePath(); },
   rsi(c) { c.moveTo(-0.2, -1); c.quadraticCurveTo(0, -1.2, 0.2, -1); c.lineTo(1, -0.2); c.quadraticCurveTo(1.2, 0, 1, 0.2); c.lineTo(0.2, 1); c.quadraticCurveTo(0, 1.2, -0.2, 1); c.lineTo(-1, 0.2); c.quadraticCurveTo(-1.2, 0, -1, -0.2); c.closePath(); },
   claude(c) { for (let i = 0; i < 16; i++) { const a = i / 16 * TAU, r = i % 2 ? 0.62 : 1.05; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); } c.closePath(); }
 };
@@ -103,20 +104,21 @@ class Show {
 
   // วางป้ายไม่ให้ทับกัน: ป้ายสำคัญได้ที่ก่อน ที่เหลือขยับขึ้นลงหาช่องว่าง
   layout(c, ch, tags) {
-    const put = ch.kept.slice(); tags.sort((a, b) => b.pri - a.pri);
+    const put = ch.kept.slice(), rows = {}; tags.sort((a, b) => b.pri - a.pri);
     for (const g of tags) {
       const p = g.p; c.font = `600 ${p.size || 11.5}px ${FONT}`;
       const w = p.free ? c.measureText(p.text).width + 4 : c.measureText(p.text).width + 14 + (p.dot ? 9 : 0), h = p.free ? 13 : 19;
       if (p.y < -4 || p.y > ch.ph + 4) continue;
       let x = p.align === 'left' ? p.x : p.align === 'right' ? p.x - w : p.x - w / 2; if (x + w < 0 || x > ch.pw) continue; x = clamp(x, 3, ch.pw - w - 3);
       // ch.head = ความสูงของแถบราคาแท่งมุมบน ป้ายต้องอยู่ใต้แถบนั้น · p.lo p.hi = เขตที่ป้ายนี้ห้ามออก เช่น SL ต้องอยู่ถูกฝั่งของจุดเข้า
-      const lid = (ch.head || 0) + h / 2 + 2, floor = ch.ph - h / 2 - 2, lo = Math.max(lid, p.lo == null ? lid : p.lo), hi = Math.min(floor, p.hi == null ? floor : p.hi), y0 = clamp(p.y, lid, floor); let y = null;
+      const lid = (ch.head || 0) + h / 2 + 2, floor = ch.ph - h / 2 - 2, row = p.set ? rows[p.set] || (rows[p.set] = []) : [], y0 = clamp(p.y, lid, floor); let y = null;      // row = ป้ายชุดเดียวกันที่วางไปแล้ว [ตำแหน่งจริง, ที่วาง] หลบป้ายอื่นได้แต่ห้ามสลับลำดับกันเอง
+      const lo = Math.max(lid, p.lo == null ? lid : p.lo, ...row.filter(r => r[0] < p.y).map(r => r[1])), hi = Math.min(floor, p.hi == null ? floor : p.hi, ...row.filter(r => r[0] > p.y).map(r => r[1]));
       const free = (u, q) => !put.some(r => u < r[2] + 2 && u + w > r[0] - 2 && q - h / 2 < r[3] + 1 && q + h / 2 > r[1] - 1);
       for (const u of p.alt == null ? [x] : [x, clamp(p.alt, 3, ch.pw - w - 3)]) {      // alt = ที่สำรอง ใช้เมื่อขยับขึ้นลงจากที่เดิมแล้วยังไม่มีช่อง
         const d = (p.free ? [0, p.dy || 0, 12, -12] : p.near ? [0, -10, 10, -20, 20] : NUDGE).find(d => y0 + d >= lo && y0 + d <= hi && free(u, y0 + d));
         if (d !== undefined) { x = u; y = y0 + d; break; }
       }
-      if (y === null) continue; put.push([x, y - h / 2, x + w, y + h / 2]);
+      if (y === null) continue; put.push([x, y - h / 2, x + w, y + h / 2]); row.push([p.y, y]);
       if (g.a <= 0) continue; if (g.a > 0.3) ch.spot(c, x, y - h / 2, w, h, p.word); c.save(); c.globalAlpha = g.a;
       if (p.free) { c.fillStyle = p.fg; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(p.text, x + 2, y); }
       else { if (Math.abs(y - p.y) > 12) { c.strokeStyle = p.line || p.fg || COL.ink; c.globalAlpha = g.a * 0.5; c.lineWidth = 1; c.beginPath(); c.moveTo(x + 8, y); c.lineTo(x + 8, p.y); c.stroke(); c.globalAlpha = g.a; } ch.pill(c, x, y, p.text, Object.assign({}, p, { align: 'left' })); }
@@ -245,13 +247,41 @@ function levelPills(h, X, tx) {
 const cutPills = (h, X) => { let x0 = -99; if (X.u === 'M' || X.u === 'Y') return [];      // แกนเวลาบอกเดือนกับปีตรงเส้นอยู่แล้ว
   return cuts(h, X).flatMap(q => { const x = h.X(q.i) - h.bw / 2; if (x - x0 < 46) return []; x0 = x; return [{ word: [['cut', { a: q.text, t: q.t, u: X.u }]], free: true, x: x + 3, y: h.ph - 9, text: q.text, fg: TEAM.time.col, size: 10.5, align: 'left', pri: q.big ? 1.2 : 1.1 }]; }); };
 
+/* ---------- กรอบราคาของหุ้น ----------
+ * Z = { R ผลจาก E.reach, c ราคาตอนเริ่มกรอบ } · แถบนอกคือ 80% แถบในคือ 50% กว้างขึ้นตามเวลา และกว้างเร็วช่วงตลาดเปิดซึ่งแกว่งแรงสุด · เส้นตั้งคือเวลาตลาดปิด */
+function cone(c, h, Z, k, a, old) {
+  const { R } = Z, col = TEAM.reach.col, x0 = h.XT(R.now), xe = h.XT(R.end), P = [], n = R.path.length - 1; if (xe < 0 || x0 > h.pw) return;
+  for (let i = 0, last = -99; i <= n && last < h.pw + 4; i++) { const x = h.XT(R.path[i][0]); if (i && i < n && x - last < 1.5) continue; P.push([x, R.path[i][1]]); last = x; }
+  const edge = q => P.forEach(([x, sd]) => c.lineTo(x, h.Y(Z.c * Math.exp(q * sd)))), y = q => h.Y(R.at(Z.c, q));
+  c.save(); c.save(); c.beginPath(); c.rect(x0, 0, (xe - x0) * k, h.ph); c.clip(); c.lineJoin = 'round';
+  for (const [q, f] of [[R.q8, 0.085], [R.q5, 0.085]]) { c.beginPath(); edge(q); P.reverse(); edge(-q); P.reverse(); c.closePath(); c.fillStyle = rgba(col, f * a); c.fill(); }
+  c.strokeStyle = rgba(col, 0.62 * a); c.lineWidth = 1.2; for (const s of [1, -1]) { c.beginPath(); edge(s * R.q8); c.stroke(); }
+  c.restore(); const n1 = P.length - 1;
+  if (k > 0.98 && xe > h.pw && n1) {                             // จบนอกจอทางขวา: เส้นประพาจากขอบกรวยตรงขอบจอไปหาราคาตอนจบ
+    const [a0, b0] = [P[n1 - 1], P[n1]], sd = mix(a0[1], b0[1], clamp((h.pw - a0[0]) / (b0[0] - a0[0]), 0, 1)); c.strokeStyle = rgba(col, 0.6 * a); c.lineWidth = 1.2; c.setLineDash([2, 3]);
+    for (const s of [1, -1]) { c.beginPath(); c.moveTo(h.pw - 2, h.Y(Z.c * Math.exp(s * R.q8 * sd))); c.lineTo(h.pw - 2, y(s * R.q8)); c.stroke(); } c.setLineDash([]);
+  }
+  if (k > 0.98) for (const [q, w] of old ? [[R.q8, 1]] : [[R.q8, 1.4], [R.q5, 4]]) { c.strokeStyle = rgba(col, 0.85 * a); c.lineWidth = w; c.beginPath(); c.moveTo(xe, y(q)); c.lineTo(xe, y(-q)); c.stroke(); }
+  c.restore();
+}
+// ป้ายขอบบนกับขอบล่างตอนจบ: จุดที่อยู่นอกจอ ป้ายเกาะขอบพร้อมลูกศรชี้ไปทางนั้น
+const conePills = (h, Z, tx) => [1, -1].map(s => {
+  const p = Z.R.at(Z.c, s * Z.R.q8), y = h.Y(p), top = (h.head || 0) + 14, low = h.ph - 14, xe = h.XT(Z.R.end), room = xe + 124 < h.pw, v = y < top ? 1 : y > low ? -1 : 0, u = xe > h.pw ? 1 : 0;
+  return { word: [[s > 0 ? 'กรอบบน' : 'กรอบล่าง', { p, s, Z }]], x: room ? xe + 7 : Math.min(xe - 5, h.pw - 3), y: clamp(y, top, low), text: `${s > 0 ? 'กรอบบน' : 'กรอบล่าง'} ${tx(p)}${v || u ? ' ' + (u ? { 1: '↗', 0: '→', '-1': '↘' } : { 1: '↑', '-1': '↓' })[v] : ''}`, fg: TEAM.reach.col, line: rgba(TEAM.reach.col, 0.6), size: h.pw < 480 ? 10.5 : 11.5, align: room ? 'left' : 'right', pri: 6.4 };
+});
+const sdAt = (R, t) => { const P = R.path; let i = 1; while (i < P.length - 1 && P[i][0] < t) i++; const [a, b] = [P[i - 1], P[i]]; return mix(a[1], b[1], clamp((t - a[0]) / (b[0] - a[0]), 0, 1)); };
+/* ช่องว่างตอนเปิดตลาดที่ยังไม่ปิด: จากราคาปิดรอบก่อนถึงราคาเปิด (เล็กกว่าหนึ่งในสี่ของที่แกว่งปกติต่อวันไม่วาด) */
+const jumped = X => X && X.jump && X.jump.k >= 0.25 && !X.jump.done ? X.jump : null;
+const jumpBox = (c, h, J, k) => { const i = h.index(J.t); area(c, h, { i, top: Math.max(J.p, J.o), bot: Math.min(J.p, J.o) }, mix(i, Math.max(h.r, h.end) + 2, k), TEAM.time.col, true); };
+const jumpPill = (h, J) => ({ word: [['Gap', { J, p: J.p }]], x: Math.max(6, h.X(h.index(J.t)) + 4), y: h.Y((J.p + J.o) / 2), text: `Gap ${J.pc < 0 ? '−' : '+'}${Math.abs(J.pc * 100).toFixed(1)}%`, fg: TEAM.time.col, line: rgba(TEAM.time.col, 0.7), size: 10.5, align: 'left', pri: 3.8 });
+
 /* ---------- แปลงผลวิเคราะห์เป็นชุดงานวาด ---------- */
 const Build = {
   levels,
   // เส้นวันและสัปดาห์แบบเปิดค้างไว้ (อินดิเคเตอร์) วาดบนชั้นฐานใต้แท่งเทียน
   lines(c, h, X, tx) {
-    if (!X) return; cuts(h, X).forEach(q => cutLine(c, h, q, 1)); levels(X).forEach(q => levelLine(c, h, q, 1));
-    const put = []; for (const p of levelPills(h, X, tx).concat(cutPills(h, X))) { if (p.y < (h.head || 0) + 11 || p.y > h.ph || put.some(q => Math.abs(q - p.y) < 18) && !p.free) continue; if (p.free) { c.font = `600 10.5px ${FONT}`; c.fillStyle = p.fg; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(p.text, p.x, p.y); h.spot(c, p.x, p.y - 6.5, c.measureText(p.text).width, 13, p.word); } else { put.push(p.y); h.spot(c, p.x, p.y - 9.5, h.pill(c, p.x, p.y, p.text, p), 19, p.word); } }
+    if (!X) return; const J = jumped(X); if (J) jumpBox(c, h, J, 1); cuts(h, X).forEach(q => cutLine(c, h, q, 1)); levels(X).forEach(q => levelLine(c, h, q, 1));
+    const put = []; for (const p of (J ? [jumpPill(h, J)] : []).concat(levelPills(h, X, tx), cutPills(h, X))) { if (p.y < (h.head || 0) + 11 || p.y > h.ph || put.some(q => Math.abs(q - p.y) < 18) && !p.free) continue; if (p.free) { c.font = `600 10.5px ${FONT}`; c.fillStyle = p.fg; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(p.text, p.x, p.y); h.spot(c, p.x, p.y - 6.5, c.measureText(p.text).width, 13, p.word); } else { put.push(p.y); h.spot(c, p.x, p.y - 9.5, h.pill(c, p.x, p.y, p.text, p), 19, p.word); } }
   },
   // เวลาข่าวแรง: เส้นตั้งตรงเวลาประกาศ (วาดในที่ว่างข้างหน้าด้วย) ชั้นฐานวาดเส้นแล้วจองที่ป้ายไว้ใน h.kept ชั้นบน (top) วาดป้าย · อันที่ใกล้ตอนนี้ได้ที่ก่อน · now = เวลาที่ดูอยู่
   news(c, h, L, now, top) {
@@ -264,10 +294,27 @@ const Build = {
     }
     c.setLineDash([]);
   },
-  // o: { plan, fut (จำนวนแท่งอนาคตที่เว้นไว้), from, wide, tx(ราคา→ข้อความ) }
+  // แถบสว่างตรงช่วงตลาดหุ้นเปิด รวมรอบถัดไปในที่ว่างข้างหน้า
+  hours(c, h) {
+    const E = window.Engine, z = h.time(Math.ceil(h.r)) + h.meta.step;
+    for (let t = E.bell(h.time(Math.floor(h.l)) - 43200); t && t < z; t = E.bell(t)) {
+      const u = E.gong(t), x = h.XT(t), w = h.XT(u) - x; if (x + w < 0) continue; c.fillStyle = 'rgba(244,234,210,.05)'; c.fillRect(x, 0, w, h.ph); if (w < 56) continue;
+      const s = w < 88 ? 'ตลาดเปิด' : `ตลาดเปิด ${h.stamp(t).slice(-5)}${w < 126 ? '' : '–' + h.stamp(u).slice(-5)}`; c.font = `600 10.5px ${FONT}`; c.fillStyle = 'rgba(244,234,210,.6)'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(s, x + 4, h.ph - 9); h.spot(c, x + 4, h.ph - 15.5, c.measureText(s).width, 13, [['hours', { t, u }]]);
+    }
+  },
+  // กรอบของวันก่อนๆ ที่วางไว้ตั้งแต่ก่อนวันนั้นเริ่ม กับของรอบนี้ (Z) · จุด = ราคาปิดจริงของวันนั้น จุดกลวง = ปิดหลุดกรอบ
+  tides(c, h, L, now, Z, tx) {
+    const L2 = [], a = h.time(Math.floor(h.l)), z = h.time(Math.ceil(h.r)) + h.meta.step;
+    if (h.meta.step <= 3600) for (const q of L) { if (!q.full || q.end > now || q.end < a || q.R.now > z) continue; cone(c, h, q, 1, 0.7, true); L2.push(q); }
+    for (const q of L2) { const x = h.XT(q.end), y = h.Y(q.p); dot(c, x, y, 6, COL.bg); dot(c, x, y, 4.4, TEAM.reach.col); if (!q.ok) dot(c, x, y, 2.6, COL.bg); }
+    if (!Z) return; cone(c, h, Z, 1, 1); for (const p of conePills(h, Z, tx)) { const w = h.pill(c, p.x, p.y, p.text, p); h.spot(c, p.align === 'right' ? p.x - w : p.x, p.y - 9.5, w, 19, p.word); }
+  },
+  // o: { plan, fut (จำนวนแท่งอนาคตที่เว้นไว้), from, wide, tx(ราคา→ข้อความ), time เส้นวันและสัปดาห์, far กรอบราคาของหุ้น }
   analysis(ch, r, o) {
     const I = [], e = r.end, D = ch.D, R1 = e + o.fut, a = r.atr, p = o.plan, tx = o.tx, big = o.wide;
     const n0 = o.now ? o.now.i : e, c0 = o.now ? o.now.c : r.c;                                // แท่งกับราคาล่าสุดจริง รวมแท่งที่ยังไม่ปิด
+    const Z = o.far; if (Z) { const te = Math.min(Z.R.end, ch.time(R1 - 1));                   // อยู่ใต้ทุกชิ้น จึงใส่ก่อน
+      I.push({ ag: 'reach', at: 1500, ms: 760, say: 'reach', cur: k => { const t = mix(Z.R.now, te, k); return [ch.I(ch.XT(t)), clamp(Z.c * Math.exp(Z.R.q8 * sdAt(Z.R, t)), ch.P(ch.ph), ch.P((ch.head || 0) + 8))]; }, draw: (c, h, k) => cone(c, h, Z, k, 1), pills: h => conePills(h, Z, tx) }); }
     const sw = r.swings.filter(s => s.i >= o.from - 2).slice(big ? -14 : -9), UP = COL.upInk, DN = COL.downInk;
     if (sw.length) I.push({ ag: 'swing', at: 0, ms: 1150, lin: true, say: 'swing',
       cur: k => { const x = k * (sw.length - 1), n = Math.floor(x), f = ease(x - n), u = sw[n], v = sw[Math.min(sw.length - 1, n + 1)]; return [mix(u.i, v.i, f), mix(u.p, v.p, f)]; },
@@ -294,12 +341,13 @@ const Build = {
       I.push({ ag: 'fibo', at: 1240, ms: 560, cur: k => [mix(L.a.i, e, k), L.at(mix(0.5, 0.786, k))],
         draw: (c, h, k) => { const x0 = h.X(L.a.i), x1 = h.X(mix(L.a.i, e + 1, k)), ya = h.Y(L.at(0.618)), yb = h.Y(L.at(0.786)); c.fillStyle = rgba(COL.gold, 0.055); c.fillRect(x0, Math.min(ya, yb), x1 - x0, Math.abs(ya - yb));
           for (const f of FL) { const y = Math.round(h.Y(L.at(f))) + 0.5, main = f === 0.5 || f === 0.618 || f === 0.786 || f === 1; c.strokeStyle = rgba(COL.gold, main ? 0.55 : 0.2); c.lineWidth = 1; c.beginPath(); c.moveTo(x0, y); c.lineTo(x1, y); c.stroke(); } },
-        pills: h => [0.5, 0.618, 0.786, 1].map(f => ({ word: [['Fibo', { a: String(f), f, p: L.at(f) }]], x: big ? Math.max(6, h.X(L.a.i) + 6) : 6, y: h.Y(L.at(f)), text: String(f), fg: COL.gold, line: rgba(COL.gold, 0.6), size: 10.5, align: 'left', pri: f === 0.618 ? 3 : 2 })) });
+        pills: h => [0.5, 0.618, 0.786, 1].map(f => ({ word: [['Fibo', { a: String(f), f, p: L.at(f) }]], x: big ? Math.max(6, h.X(L.a.i) + 6) : 6, y: h.Y(L.at(f)), text: String(f), fg: COL.gold, line: rgba(COL.gold, 0.6), size: 10.5, align: 'left', set: 'fibo', pri: f === 0.618 ? 3 : 2 })) });
     }
     const X = o.time; if (X) {
       const C = cuts(ch, X), H = levels(X), q0 = C.length ? C[C.length - 1].i - 0.5 : e;
       I.push({ ag: 'time', at: 260, ms: 620, say: 'time', cur: k => [q0, ch.P(ch.ph * (1 - k))], draw: (c, h, k) => cuts(h, X).forEach(q => cutLine(c, h, q, k)), pills: h => cutPills(h, X) });
       if (H.length) I.push({ ag: 'time', at: 960, ms: 700, cur: k => [mix(o.from, R1, k), H[0].p], draw: (c, h, k) => levels(X).forEach(q => levelLine(c, h, q, k)), pills: h => levelPills(h, X, tx) });
+      const J = jumped(X); if (J) I.push({ ag: 'time', at: 1700, ms: 420, cur: k => [mix(ch.index(J.t), e, k), J.p], draw: (c, h, k) => jumpBox(c, h, J, k), pills: h => [jumpPill(h, J)] });
     }
     const T = r.line; if (T) I.push({ ag: 'trend', at: 1050, ms: 720, say: 'trend', cur: k => { const i = mix(T.a.i, e + 8, k); return [i, T.at(i)]; }, draw: (c, h, k) => { const i = mix(T.a.i, e + 14, k); c.beginPath(); c.moveTo(h.X(T.a.i), h.Y(T.a.p)); c.lineTo(h.X(i), h.Y(T.at(i))); glow(c, COL.aqua, 1.6, 0.9); dot(c, h.X(T.a.i), h.Y(T.a.p), 2.3, COL.aqua); dot(c, h.X(T.b.i), h.Y(T.b.p), 2.3, COL.aqua); } });
     const Q = r.rsi, H = Q && Q.hot && Q.hot.i >= o.from - 2 ? Q.hot : null, i0 = H ? H.i : Math.max(o.from, e - 24); if (Q) {      // เปิดช่อง RSI อยู่: ไล่ตามเส้นในช่องนั้น · ปิดอยู่: ชี้ที่แท่งสุดขั้วล่าสุด
