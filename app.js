@@ -174,7 +174,7 @@ async function year(say) {                                     // ทั้ง�
   d.year[tf] = await new Promise(ok => {
     const day = joined(s) ? d.day.D : null, local = () => setTimeout(() => { const K = E.prepare(tf === 300 ? d.all : E.resample(d.all, tf)), Y = day || E.resample(d.all, DAY); K.day = () => Y; ok(E.study(K)); }, 30);
     try {
-      const w = new Worker('worker.js?v=e3c960bb'); w.onerror = () => { w.terminate(); local(); };
+      const w = new Worker('worker.js?v=0357685d'); w.onerror = () => { w.terminate(); local(); };
       w.onmessage = e => { if (e.data.done) { w.terminate(); ok(e.data.done); } else say(`ทดสอบไปแล้ว ${Math.round(e.data.p * 100)}%`); };
       w.postMessage({ id: 1, D: d.all, sec: tf, step: 300, day });
     } catch (e) { local(); }
@@ -539,11 +539,11 @@ function card() {
     const lost = A.r.gone && 'แผนล่าสุด' + { ran: 'ราคาวิ่งไปแล้ว', hit: 'ถูกแตะไปแล้ว', sl: 'โดน SL ไปแล้ว' }[A.r.gone.how];
     if (far) return set(badge('รอ'), lost || 'กราฟนี้ยังไม่มีจุดเข้า', `แต่กราฟ ${at} มีแผน ${far.p.s > 0 ? 'LONG' : 'SHORT'} แตะเพื่อดู` + (warn && ' · ' + warn));
     const Z = !p && A.far && around(); if (Z) return set(badge('รอ'), lost || 'ยังไม่มีจุดเข้าที่ผ่านเกณฑ์', Panel.ahead(Z, 1) + (warn && ' · ' + warn));
-    if (!p) return set(badge('รอ'), lost || 'ยังไม่มีจุดเข้าที่ผ่านเกณฑ์', (lost ? 'รอแท่งนี้ปิดแล้ววิเคราะห์ใหม่' : b ? `ใกล้สุดคือ ${b.s > 0 ? 'LONG' : 'SHORT'} ผ่าน ${b.score} จาก 8 ข้อ ต้อง ${E.MIN_SCORE} ข้อ` : dir) + (warn && ' · ' + warn));
+    const way = Panel.lean(A.r); if (!p) return set(badge('รอ'), lost || 'ยังไม่มีจุดเข้าที่ผ่านเกณฑ์', (lost ? 'รอแท่งนี้ปิดแล้ววิเคราะห์ใหม่' : way && way.s ? `RSI กราฟ ${tfName(way.tf, 1)} ${way.v.toFixed(0)} สุดขั้ว ราคามักไปต่อทาง${way.s > 0 ? 'ขึ้น' : 'ลง'} ถูก ${way.p}%` : b ? `ใกล้สุดคือ ${b.s > 0 ? 'LONG' : 'SHORT'} ผ่าน ${b.score} จาก 8 ข้อ ต้อง ${E.MIN_SCORE} ข้อ` : dir) + (warn && ' · ' + warn));
     return set(side(p), `เข้า ${tx(p.entry)} · SL ${tx(p.sl)}`, tight(p) >= 0.5 && open ? 'SL แคบเกินไปเมื่อเทียบกับค่าเทรด ใช้จริงไม่ได้' : [t ? FATE[t.st](t) : p.now ? `ตามแรง RSI ${p.rsi.toFixed(0)}` : `${p.s > 0 ? 'รอย่อ' : 'รอเด้ง'} ผ่าน ${p.score} จาก 8 ข้อ`, open && Panel.chance(p), open && Panel.worth(p), warn].filter(Boolean).join(' · '));
   }
   if (A.kind === 'wave') return A.w ? set(badge('คลื่น ' + A.w.now), `ชุดขา${A.w.dir > 0 ? 'ขึ้น' : 'ลง'} อยู่คลื่น ${A.w.now}`, A.w.off ? `นับผิดแล้ว ราคาผ่าน ${tx(A.w.bad)}` : A.w.done ? `ถึงเป้าคลื่น ${A.w.now} แล้ว` : `ผิดทางถ้าผ่าน ${tx(A.w.bad)}`) : set(face('wave', 36), 'นับไม่ลงตัว', 'ช่วงนี้ไม่มีชุดคลื่นที่ผ่านกฎครบ');
-  if (A.kind === 'fork') { const f = A.f.like; if (A.f.hit) return set(face('fork', 36), HIT[A.f.hit], 'กดเพื่อกางใหม่จากราคาล่าสุด'); if (!f.n) return set(face('fork', 36), 'กางด่านบนกับด่านล่างแล้ว', 'แท่งย้อนหลังไม่พอจะบอกว่าไปทางไหนบ่อยกว่า'); const few = f.n < 20, v = x => few ? Math.round(x * f.n) : Math.round(x * 100) + '%'; return set(face('fork', 36), `ขึ้น ${v(f.up)} · ลง ${v(f.dn)} · แกว่ง ${v(f.flat)}` + (few ? ' ครั้ง' : ''), `จากอดีตที่คล้ายกัน ${f.n} ครั้ง` + (few ? ' น้อยเกินจะเชื่อได้' : '')); }
+  if (A.kind === 'fork') { const q = A.f.odds.say; return A.f.hit ? set(face('fork', 36), HIT[A.f.hit], 'กดเพื่อกางใหม่จากราคาล่าสุด') : set(face('fork', 36), `ขึ้น ${q.up}% · ลง ${q.dn}% · แกว่ง ${q.flat}%`, `โอกาสแตะด่านไหนก่อนใน ${A.f.max} แท่ง`); }
   if (A.kind === 'quiz') return set(face('swing', 36), 'ฝึกทายทาง', 'แตะเพื่อเปิดคำถาม');
   return A.m ? set(face('twin', 36), `เคยขึ้นต่อ ${A.m.up} ลงต่อ ${A.m.n - A.m.up}`, `จากช่วงที่คล้ายตอนนี้ที่สุด ${A.m.n} ครั้ง`) : set(face('twin', 36), 'ข้อมูลย้อนหลังไม่พอ', 'ลองกรอบเวลาที่เล็กลง');
 }

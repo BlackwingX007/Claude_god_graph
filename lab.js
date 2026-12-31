@@ -159,12 +159,13 @@ E.similar = function (K, end, o) {
     const cor = (L * sxy - sx * sy) / Math.sqrt((L * sxx - sx * sx) * (L * syy - sy * sy));
     hit.push({ e, d, cor, p });
   }
-  const q = r => { const y = F(o.ahead + 1); for (let j = 1; j <= o.ahead; j++) { const s = hit.map(h => h.p[j]).sort((m, n) => m - n); y[j] = s[Math.min(s.length - 1, Math.floor(r * s.length))]; } return y; };
+  // ขอบบน ขอบล่าง และค่ากลาง: ตำแหน่ง r(n+1) โอกาสที่ครั้งใหม่จบต่ำกว่าจึงเป็น r พอดีไม่ว่ามีกี่ช่วง (เดิมหยิบตัวที่ r·n ตอนมีแค่ 6 ช่วง ขอบ 80% ถูกจริงแค่ 72%)
+  const q = r => { const y = F(o.ahead + 1); for (let j = 1; j <= o.ahead; j++) { const s = hit.map(h => h.p[j]).sort((m, n) => m - n); const h = Math.max(0, Math.min(s.length - 1, r * (s.length + 1) - 1)), i = Math.floor(h); y[j] = s[i] + (h - i) * ((i + 1 < s.length ? s[i + 1] : s[i]) - s[i]); } return y; };
   const up = hit.filter(h => h.p[o.ahead] > 0).length;
   return { hit, n: hit.length, up, ahead: o.ahead, len: L, lo: q(0.2), mid: q(0.5), hi: q(0.8), pool: list.length, at: v => near(v, c0, a0) };
 };
 
-/* ---------- สามฉากทัศน์: ด่านบน ด่านล่าง และในกรอบ พร้อมความถี่จริงจากอดีต ---------- */
+/* ---------- สามฉากทัศน์: ด่านบน ด่านล่าง และในกรอบ พร้อมโอกาสที่สอบกับราคาจริงแล้ว ---------- */
 E.levelsAt = function (K, end, r, more) {
   const c = K.D.c[end], a = K.A[end], up = [], dn = [];
   const add = (p, tag) => { if (p > c + 0.8 * a) up.push({ p, tag }); else if (p < c - 0.8 * a) dn.push({ p, tag }); };
@@ -173,6 +174,14 @@ E.levelsAt = function (K, end, r, more) {
   r.gaps.forEach(g => add((g.top + g.bot) / 2, 'FVG'));
   if (r.leg) [0.382, 0.5, 0.618].forEach(f => add(r.leg.at(f), 'Fibo ' + f)); (more || []).forEach(q => add(q.p, q.tag));      // more = แนวของวันก่อนและสัปดาห์ก่อน
   up.sort((x, y) => x.p - y.p); dn.sort((x, y) => y.p - x.p); return { up, dn };      // ใกล้ไปไกล
+};
+/* แตะด่านไหนก่อน: ที่นับจากทุกช่วงในอดีต ผสมกับสูตรจากระยะ (ด่านที่ใกล้กว่าถึงก่อนบ่อยกว่า) อดีตยิ่งยาวยิ่งให้น้ำหนักกับที่นับได้
+ * ค่า 80, 5.10 และ 3.02 เลือกจากราคาก่อนปี 2024 แล้วสอบกับทอง BTC ETH ปี 2024–2026 ด้วยแท่งย้อนหลังเท่าที่หน้านี้มี 3,323 จังหวะ: ที่บอก 26 36 45 54 63% เกิดจริง 23 38 45 54 60%
+ * แท่ง 5 นาทีกับ 1 วันก็ตรง (36 45 54% เกิดจริง 34–35 45 53–54%) · ของเดิมนับเฉพาะ 40 ช่วงที่กราฟคล้ายตอนนี้ บอก 24 34 44 53 64 79% แต่เกิดจริง 37 42 47 49 50 53% · du dd = ระยะถึงด่านบนกับด่านล่าง หน่วย ATR */
+E.blend = function (b, du, dd, max) {
+  const n = b.n * 7 / max, w = n / (n + 80), hit = b.up + b.dn, q = dd / (du + dd), u = w * (hit ? b.up / hit : q) + (1 - w) * q;
+  const flat = w * b.flat + (1 - w) / (1 + Math.exp(5.1 - 3.02 * Math.log(Math.sqrt(du * dd)))), up = u * (1 - flat), dn = (1 - u) * (1 - flat), U = Math.round(up * 100), N = Math.round(dn * 100);
+  return { n: b.n, up, dn, flat, say: { up: U, dn: N, flat: 100 - U - N } };      // say = เลขเต็มที่รวมกันได้ 100 พอดี
 };
 E.scenarios = function (K, end, r, sim, more) {
   const a = K.A[end], c = K.D.c[end], L = E.levelsAt(K, end, r, more);
@@ -185,7 +194,7 @@ E.scenarios = function (K, end, r, sim, more) {
   const U = pick(L.up, 1), N = pick(L.dn, -1), du = far(U[0].p, c, a), dd = far(N[0].p, c, a), max = 48;
   const count = es => { let u = 0, d = 0, f = 0; for (const e of es) { const v = K.D.c[e], x = E.race(K.D, e, 1, near(du, v, K.A[e]) - v, v - near(dd, v, K.A[e]), max, end); if (x > 0) u++; else if (x < 0) d++; else f++; } const n = es.length || 1; return { n: es.length, up: u / n, dn: d / n, flat: f / n }; };
   const every = []; for (let e = 300; e < end - max; e += 7) every.push(e);
-  return { up: U, dn: N, max, like: count(sim ? sim.hit.map(h => h.e) : []), base: count(every) };
+  const base = count(every); return { up: U, dn: N, max, like: count(sim ? sim.hit.map(h => h.e) : []), base, odds: E.blend(base, (U[0].p - c) / a, (c - N[0].p) / a, max) };
 };
 
 /* ---------- ลอง SL/TP 36 แบบ กับจุดเข้าจริงในอดีต ----------

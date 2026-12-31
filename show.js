@@ -409,13 +409,13 @@ const Build = {
   },
 
   fork(ch, s, o) {                                               // สามฉากทัศน์
-    const I = [], e = o.end, c0 = ch.D.c[e], x1 = e + o.fut - 3, w = x1 - e, tx = o.tx, pc = (t, v) => !s.like.n ? t : s.like.n < 20 ? `${t} ${Math.round(v * s.like.n)} ครั้ง` : `${t} ${Math.round(v * 100)}%`;
-    const U = s.up, N = s.dn, mid = (U[0].p + N[0].p) / 2, amp = (U[0].p - N[0].p) / 2;
+    const I = [], U = s.up, N = s.dn, e = o.end, c0 = ch.D.c[e], x1 = e + o.fut - 3, w = x1 - e, tx = o.tx, q3 = s.odds.say, way = (v, d) => ({ v, s: d, n: s.odds.n, max: s.max, up: U[0].p - c0, dn: c0 - N[0].p });
+    const mid = (U[0].p + N[0].p) / 2, amp = (U[0].p - N[0].p) / 2;
     const one = (at, P, col, text, lv, tag) => { lv.forEach((l, q) => I.push({ ag: 'fork', at: at + q * 120, ms: 300, cur: k => [mix(e - 30, x1, k), l.p], draw: (c, h, k) => hline(c, h, e - 40, mix(e - 40, x1 + 60, k), l.p, col, { solid: e - 40, a: q ? 0.5 : 0.95 }), pills: h => [{ word: [[tag[q], l]], x: h.X(e) - 2, y: h.Y(l.p), text: tag[q] + ' ' + tx(l.p), fg: col, line: col, align: 'right', pri: 6 - q }] }));
-      I.push({ ag: 'fork', at: at + 460, ms: 640, say: at ? null : 'fork', cur: k => { const z = P[Math.min(P.length - 1, Math.floor(k * P.length))]; return z; }, draw: (c, h, k) => arrow(c, curve(h, P), k, '#ffffff', col, 2.4), pills: h => [{ word: [['way', { a: text, s: tag[2] < 0 ? 1 : -1, like: s.like, max: s.max }]], x: h.X(P[P.length - 1][0]) - 2, y: h.Y(P[P.length - 1][1]) + (tag[2] || 0), text, bg: col, fg: '#0c0f10', size: 13, align: 'right', k: 0.75, pri: 10 }] }); };
-    one(0, [[e + 0.5, c0], [e + w * 0.34, U[0].p], [e + w * 0.52, mix(U[0].p, c0, 0.25)], [x1 - w * 0.06, U[1].p]], '#3ddba2', pc('ขึ้น', s.like.up), U, ['ด่านบน', 'เป้าบน', -20]);
-    one(1300, [[e + 0.5, c0], [e + w * 0.34, N[0].p], [e + w * 0.52, mix(N[0].p, c0, 0.25)], [x1 - w * 0.06, N[1].p]], '#ff6271', pc('ลง', s.like.dn), N, ['ด่านล่าง', 'เป้าล่าง', 20]);
-    I.push({ ag: 'fork', at: 2700, ms: 620, cur: k => [e + w * k, mid], draw: (c, h, k) => arrow(c, curve(h, [[e + 0.5, c0], [e + w * 0.22, mid + amp * 0.62], [e + w * 0.45, mid - amp * 0.62], [e + w * 0.68, mid + amp * 0.5], [x1 - w * 0.02, mid - amp * 0.1]]), k, '#ffffff', '#f4ead2', 2), pills: h => [{ word: [['way', { a: pc('แกว่ง', s.like.flat), s: 0, like: s.like, max: s.max }]], x: h.X(x1), y: h.Y(mid - amp * 0.1), text: pc('แกว่ง', s.like.flat), bg: '#f4ead2', fg: '#0c0f10', size: 13, align: 'right', k: 0.75, pri: 10 }] });
+      I.push({ ag: 'fork', at: at + 460, ms: 640, say: at ? null : 'fork', cur: k => { const z = P[Math.min(P.length - 1, Math.floor(k * P.length))]; return z; }, draw: (c, h, k) => arrow(c, curve(h, P), k, '#ffffff', col, 2.4), pills: h => [{ word: [['way', Object.assign({ a: text }, way(tag[2] < 0 ? q3.up : q3.dn, tag[2] < 0 ? 1 : -1))]], x: h.X(P[P.length - 1][0]) - 2, y: h.Y(P[P.length - 1][1]) + (tag[2] || 0), text, bg: col, fg: '#0c0f10', size: 13, align: 'right', k: 0.75, pri: 10 }] }); };
+    one(0, [[e + 0.5, c0], [e + w * 0.34, U[0].p], [e + w * 0.52, mix(U[0].p, c0, 0.25)], [x1 - w * 0.06, U[1].p]], '#3ddba2', `ขึ้น ${q3.up}%`, U, ['ด่านบน', 'เป้าบน', -20]);
+    one(1300, [[e + 0.5, c0], [e + w * 0.34, N[0].p], [e + w * 0.52, mix(N[0].p, c0, 0.25)], [x1 - w * 0.06, N[1].p]], '#ff6271', `ลง ${q3.dn}%`, N, ['ด่านล่าง', 'เป้าล่าง', 20]);
+    I.push({ ag: 'fork', at: 2700, ms: 620, cur: k => [e + w * k, mid], draw: (c, h, k) => arrow(c, curve(h, [[e + 0.5, c0], [e + w * 0.22, mid + amp * 0.62], [e + w * 0.45, mid - amp * 0.62], [e + w * 0.68, mid + amp * 0.5], [x1 - w * 0.02, mid - amp * 0.1]]), k, '#ffffff', '#f4ead2', 2), pills: h => [{ word: [['way', Object.assign({ a: `แกว่ง ${q3.flat}%` }, way(q3.flat, 0))]], x: h.X(x1), y: h.Y(mid - amp * 0.1), text: `แกว่ง ${q3.flat}%`, bg: '#f4ead2', fg: '#0c0f10', size: 13, align: 'right', k: 0.75, pri: 10 }] });
     return I;
   }
 };
