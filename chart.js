@@ -129,8 +129,10 @@ class Chart {
     c.restore();
     if (this.ph < this.foot) this.rsi(c, a, z, t);
     this.tag(c, q.c, q.c >= q.o ? '#168a62' : '#cf2f42', '#fff');
-    if (this.now && this.left) this.tag(c, null, '#232c2f', COL.ink, this.left(), clamp(this.Y(q.c), 9, ph - 9) + (this.Y(q.c) > ph - 30 ? -19 : 19));
+    const [, low] = this.tags(); if (low) this.tag(c, null, '#232c2f', COL.ink, this.left(), low);
   }
+  // ที่ของป้ายราคาล่าสุดกับตัวนับถอยหลังบนแกนราคา เลขแกนที่ชนกับสองป้ายนี้ไม่เขียน
+  tags() { const y = this.Y(this.now ? this.now.c : this.D.c[this.end]), a = clamp(y, 9, this.ph - 9); return this.now && this.left ? [a, a + (y > this.ph - 30 ? -19 : 19)] : [a]; }
   watermark(c) {
     const s = clamp(this.pw / 9, 34, 92), y = this.y0 + (this.y1 - this.y0) * 0.36;
     c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = 'rgba(255,255,255,.05)';
@@ -151,11 +153,11 @@ class Chart {
     let st = Math.pow(10, Math.floor(Math.log10(span / Math.max(2, h / 52))));
     for (const m of [1, 2, 2.5, 5, 10, 20, 25, 50]) if (span / (st * m) <= Math.max(1.6, h / 46)) { st *= m; break; }      // กราฟเตี้ยมาก (จอเล็กเปิดแผงอยู่) ให้เหลือหนึ่งถึงสองเลข ไม่ให้ทับกัน
     let dec = 0; while (dec < 8 && Math.abs(st * 10 ** dec - Math.round(st * 10 ** dec)) > 1e-6) dec++;      // ทศนิยมเท่าที่ขั้นของแกนต้องใช้
-    c.font = `500 11.5px ${FONT}`; c.textBaseline = 'middle'; c.textAlign = 'left'; c.lineWidth = 1;
+    c.font = `500 11.5px ${FONT}`; c.textBaseline = 'middle'; c.textAlign = 'left'; c.lineWidth = 1; const tags = this.tags();
     for (let p = Math.ceil(this.P(ph) / st) * st; p <= this.P(0); p += st) {
       const y = Math.round(this.Y(p)) + 0.5; if (y < 8 || y > ph - 6) continue;
       c.strokeStyle = COL.grid; c.beginPath(); c.moveTo(0, y); c.lineTo(pw, y); c.stroke();
-      c.fillStyle = COL.axis; c.fillText(this.fmt(p, dec), pw + 7, y);
+      if (tags.every(v => Math.abs(v - y) > 15)) { c.fillStyle = COL.axis; c.fillText(this.fmt(p, dec), pw + 7, y); }
     }
     // แกนเวลา
     const S = this.meta.step, tz = this.meta.tz * 3600, need = 64 / this.bw * S, [step, key] = TICK.find(x => x[0] >= need) || TICK[TICK.length - 1];

@@ -42,8 +42,8 @@ const el = (t, a, ...k) => {
   e.append(...k.flat(9).filter(c => c != null && c !== false)); return e;
 };
 const face = (id, s) => { const c = el('canvas', { width: s * 3, height: s * 3, 'aria-hidden': 'true' }), g = c.getContext('2d'); g.scale(3, 3); critter(g, id, s * 0.53, s * 0.52, s * 0.62, 999, 1); return c; };
-let toastT = 0; const toast = (s, go) => {                        // go = มีปุ่มให้กดไปดูต่อ จึงค้างไว้นานกว่า
-  const t = $('toast'), hide = () => { t.hidden = true; }; t.replaceChildren(el('span', {}, s), go ? el('button', { onclick: () => { hide(); go(); } }, 'เปิดดู') : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(hide, go ? 12000 : 3400);
+let toastT = 0; const toast = (s, go, t2) => {                    // go = มีปุ่มให้กดไปดูต่อ จึงค้างไว้นานกว่า · t2 = คำบนปุ่ม
+  const t = $('toast'), hide = () => { t.hidden = true; }; t.replaceChildren(el('span', {}, s), go ? el('button', { onclick: () => { hide(); go(); } }, t2 || 'เปิดดู') : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(hide, go ? 12000 : 3400);
 };
 const save = () => { try { const { sym: a, tf, ind, spread, venue, fee, star, tabs, lot, off, wide, cut, ses } = S; localStorage.setItem('songgraph', JSON.stringify({ v: 4, sym: SYM[a].file ? 'xau' : a, tf: SYM[a].file ? 300 : tf, ind, spread, venue, fee, star, tabs: tabs.filter(k => k !== 'csv'), lot, off, wide, cut, ses })); } catch (e) { /* ไม่มีที่เก็บก็ใช้งานได้ */ } };
 
@@ -174,7 +174,7 @@ async function year(say) {                                     // ทั้ง�
   d.year[tf] = await new Promise(ok => {
     const day = joined(s) ? d.day.D : null, local = () => setTimeout(() => { const K = E.prepare(tf === 300 ? d.all : E.resample(d.all, tf)), Y = day || E.resample(d.all, DAY); K.day = () => Y; ok(E.study(K)); }, 30);
     try {
-      const w = new Worker('worker.js?v=0357685d'); w.onerror = () => { w.terminate(); local(); };
+      const w = new Worker('worker.js?v=f28fb29e'); w.onerror = () => { w.terminate(); local(); };
       w.onmessage = e => { if (e.data.done) { w.terminate(); ok(e.data.done); } else say(`ทดสอบไปแล้ว ${Math.round(e.data.p * 100)}%`); };
       w.postMessage({ id: 1, D: d.all, sec: tf, step: 300, day });
     } catch (e) { local(); }
@@ -325,7 +325,7 @@ function feed() {
   for (const k in MAKE) if (S.ind[k]) s[k] = series(k);
   if (S.ind.rsi) s.rsi = K.rsi;
   if (S.ind.time) s.time = (c, ch) => { if (!(A && A.kind === 'ai' && show.on)) Build.lines(c, ch, timeline(), tx); };      // AI วาดเส้นชุดนี้อยู่แล้วไม่ต้องวาดซ้ำ
-  if (S.ind.news && S.tf < DAY && S.sym !== 'csv') s.news = (c, ch, top) => Build.news(c, ch, News.from(ch.time(Math.floor(ch.l)), ch.time(Math.ceil(ch.r)) + S.tf), S.live ? Live.now() : S.time, top);
+  if (S.ind.news && S.sym !== 'csv') s.news = (c, ch, top) => { const t = S.live ? Live.now() : S.time; Build.news(c, ch, top || S.tf > DAY ? [] : News.from(ch.time(Math.floor(ch.l)), ch.time(Math.ceil(ch.r)) + S.tf), t, News.next(t), top); };
   if (group() === 'stock') {
     if (S.tf <= 3600) s.open = (c, ch) => Build.hours(c, ch);
     if (S.ind.reach) s.reach = (c, ch) => Build.tides(c, ch, E.tides(DB[S.sym].base.D), S.time, A && A.kind === 'ai' && show.on ? null : session(), tx);      // กรอบที่ AI กางไว้ใช้แทนของรอบนี้
@@ -375,6 +375,10 @@ const lastPx = () => chart.now ? chart.now.c : G.D.c[G.end];     // ราคา
 let nigh = {};
 function around(fresh) { const R = reach(); if (!R) return null; if (fresh || nigh.R !== R) { const q = tip(); nigh = { R, c: q ? q.c : G.D.c[G.end] }; } return nigh; }
 // ดูสด: กรอบที่วาดไว้ขยับตามราคากับเวลา · ย้อนเวลา: อยู่ที่เดิม ไว้ดูว่าราคาไปถึงไหน
+async function glance(q) {                                     // เลื่อนกราฟไปดูตรงที่ข่าวออก ไม่ได้ย้อนเวลา · กดปุ่มหรือแตะกราฟสองครั้งก็กลับมาแท่งล่าสุด
+  stop(); if (!S.ind.news) await toggle('news', true); show.finish(); closePop(); if (!desk()) shut();
+  const i = closed(G.D, 0, q.t), n = chart.pw > 620 ? 150 : 76; chart.manual = null; chart.frame(i - n * 0.42, i + n * 0.58, 600); chart.fit = null; toast(`ช่วงข่าว ${q.k} ${when(q.t)} น.`, () => chart.auto(), 'กลับล่าสุด');
+}
 function follow(fresh, fit) {
   const F = S.live && A && A.far, Z = (F || fresh) && around(fresh); if (!F || !Z) return; Object.assign(F, Z); A.text.reach = Panel.range(F);
   if (fit) { const L = chart.keep.filter(v => !A.rim.includes(v)); chart.keep = L.concat(A.rim = rim(F, L)); }
@@ -642,7 +646,7 @@ function wire() {
   chart.extra = p => p.y > chart.head ? [] : [...$('legend').querySelectorAll('[data-w]')].map(e => { const r = e.getBoundingClientRect(), s = $('stage').getBoundingClientRect(), u = chart.u; return { x: (r.left - s.left) / u, y: (r.top - s.top) / u, w: r.width / u, h: r.height / u, word: [[e.dataset.w]] }; }).filter(q => q.w);      // แถบราคามุมบนก็แตะได้
   addEventListener('pointerdown', e => { if (pop && e.target.closest && !e.target.closest('#stage,#word')) closePop(); });
   $('word').onpointerdown = () => { popDown = true; };
-  $('word').onclick = e => { if (!e.detail || popDown && (e.target.closest('button') || !String(getSelection()))) closePop(); popDown = false; };      // แตะที่ป๊อปอัปก็ปิด เว้นคลิกหลงจากนิ้วที่เพิ่งแตะป้ายบนกราฟ (นิ้วนั้นไม่ได้เริ่มกดที่นี่)
+  $('word').onclick = e => { const go = e.target.closest('[data-go]'); if (!e.detail || popDown && (e.target.closest('button') || !String(getSelection()))) { closePop(); if (go) { stop(); open(go.dataset.go); } } popDown = false; };      // แตะที่ป๊อปอัปก็ปิด เว้นคลิกหลงจากนิ้วที่เพิ่งแตะป้ายบนกราฟ (นิ้วนั้นไม่ได้เริ่มกดที่นี่)
   let from = 'plan';                                           // หน้าที่เปิดอยู่ก่อนดูคีย์ลัด
   // คีย์ลัดดูจากตำแหน่งปุ่ม (e.code) จึงใช้ได้ทั้งตอนเปิดแป้นไทยและอังกฤษ
   const KEY = { KeyA: 'ai', KeyW: 'wave', KeyB: 'big', KeyI: 'ind', KeyL: 'lab', KeyP: 'dock', KeyR: 'when', End: 'last', Delete: 'wipe', Backspace: 'wipe', Slash: 'keys' };
@@ -682,7 +686,7 @@ async function start(d) {
   const kind = d && d.kind, first = () => { if (!A) (RUN[kind] || ai)({ stay: !!kind || S.view !== 'plan', quick: !!kind }); };      // เปิดหน้าอื่นไว้ก่อนวิเคราะห์ครั้งแรกเสร็จ ไม่ดึงกลับมาหน้าแผน
   if (Live.can) { const p = goLive(); await Promise.race([p, sleep(5000)]); first(); p.then(first); } else { await Promise.all([h, sleep(document.hidden ? 0 : 350)]); first(); } Panel.findClaude(); setTimeout(arm, 1500);
 }
-window.App = { S, DB, SYM, TEAM, E, arm, sweep, visit, take, star, crew, has, tabs, cost, fee, venue, flat, group, atrAt, last: async () => { const L = (await get('data/last.csv')).trim().split('\n').slice(2), q = {}; for (const l of L) { const [k, p, d] = l.split(','); q[k] = [+p, d / 100]; } return q; }, shown, FILE, get found() { return found; }, get armed() { return armed; }, get G() { return G; }, get A() { return A; }, get V() { return V; }, sym, px, tx, when, el, face, icon, toast, save, kb, tfName, signed, base, range, study, short, year, series, ai, wave, fork, twin, quiz, drop, track, timeline, reach, around, lastPx, above, held, barAt, FATE, HIT, chase, dice, goto, step, play, stop, get playing() { return !!timer; }, pick, toggle, addCsv, open, view, card, layout, desk, docked, look, plain, draw, goLive, bell, match, off: () => off(S.sym, base().src), get line() { return line; }, $ };
+window.App = { S, DB, SYM, TEAM, E, arm, sweep, visit, take, star, crew, has, tabs, cost, fee, venue, flat, group, atrAt, last: async () => { const L = (await get('data/last.csv')).trim().split('\n').slice(2), q = {}; for (const l of L) { const [k, p, d] = l.split(','); q[k] = [+p, d / 100]; } return q; }, shown, FILE, get found() { return found; }, get armed() { return armed; }, get G() { return G; }, get A() { return A; }, get V() { return V; }, sym, px, tx, when, el, face, icon, toast, save, kb, tfName, signed, base, range, study, short, year, series, ai, wave, fork, twin, quiz, drop, track, timeline, reach, around, lastPx, above, held, barAt, glance, FATE, HIT, chase, dice, goto, step, play, stop, get playing() { return !!timer; }, pick, toggle, addCsv, open, view, card, layout, desk, docked, look, plain, draw, goLive, bell, match, off: () => off(S.sym, base().src), get line() { return line; }, $ };
 const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({ S: Object.assign({}, S), kind: A && A.kind }));
 if (hot && hot.ready) hot.ready(start); else start(hot && hot.data || {});
 })();

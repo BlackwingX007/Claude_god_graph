@@ -55,6 +55,9 @@ function critter(c, id, x, y, s, t, a) {
 /* ---------- ลูกแก้ว ---------- */
 const N = 720, DOTS = []; { const g = Math.PI * (3 - Math.sqrt(5)); for (let i = 0; i < N; i++) { const y = 1 - i / (N - 1) * 2, r = Math.sqrt(1 - y * y), a = g * i; DOTS.push([Math.cos(a) * r, y, Math.sin(a) * r, Math.random(), 1.6 + Math.random() * 2.6]); } }
 const FORM = 850, SCAN = 1500, BURST = 420;
+/* หาที่ให้ป้ายข่าวใน chart.kept = [x, y, X, Y, ข้อความ, แบบป้าย, ข่าว, ที่ที่ลองได้ตามลำดับ [[ซ้าย, กลาง], …], x ของเส้นข่าว, ไม่มีที่ว่าง]
+ * put = กล่องที่ห้ามทับ · ไม่มีที่ว่างก็ไม่เขียนชื่อ เหลือแค่เส้นที่แตะได้ เว้นป้ายข่าวถัดไปที่เกาะขอบ (pin) ต้องเห็นเสมอ */
+const seat = (L, put) => { for (const r of L) { const w = r[2] - r[0], H = (r[3] - r[1]) / 2, q = r[7].find(([x, y]) => !put.some(z => x < z[2] + 3 && x + w > z[0] - 3 && y - H < z[3] + 1 && y + H > z[1] - 1)) || r[5].pin && r[7][0]; r[9] = !q; if (q) { r[0] = q[0]; r[1] = q[1] - H; r[2] = q[0] + w; r[3] = q[1] + H; put.push(r); } } };
 const NUDGE = [0]; for (let d = 3; d <= 54; d += 3) NUDGE.push(-d, d);      // ระยะที่ป้ายขยับหาช่องว่างได้ ใกล้ก่อนไกล
 
 class Show {
@@ -102,13 +105,14 @@ class Show {
     return w < this.last || (this.orb && T < this.W0 + BURST) || crewOn;
   }
 
-  // วางป้ายไม่ให้ทับกัน: ป้ายสำคัญได้ที่ก่อน ที่เหลือขยับขึ้นลงหาช่องว่าง
+  // วางป้ายไม่ให้ทับกัน: ป้ายสำคัญได้ที่ก่อน ที่เหลือขยับขึ้นลงหาช่องว่าง · ป้ายข่าวหลีกให้ป้ายของแผน (pri 7 ขึ้นไป) แล้วป้ายที่เหลือหลีกป้ายข่าว
   layout(c, ch, tags) {
-    const put = ch.kept.slice(), rows = {}; tags.sort((a, b) => b.pri - a.pri);
+    const put = [], rows = {}; let seated = false; tags.sort((a, b) => b.pri - a.pri);
     for (const g of tags) {
+      if (!seated && g.pri < 7) { seat(ch.kept, put); seated = true; }
       const p = g.p; c.font = `600 ${p.size || 11.5}px ${FONT}`;
       const w = p.free ? c.measureText(p.text).width + 4 : c.measureText(p.text).width + 14 + (p.dot ? 9 : 0), h = p.free ? 13 : 19;
-      if (p.y < -4 || p.y > ch.ph + 4) continue;
+      if (p.y < -4 || p.y > ch.ph + 4 || p.from > ch.r) continue;      // from = แท่งที่ของชิ้นนี้เริ่ม อยู่หลังขอบขวาแปลว่าเลื่อนไปดูอดีตอยู่ ไม่โชว์ป้ายลอยๆ
       let x = p.align === 'left' ? p.x : p.align === 'right' ? p.x - w : p.x - w / 2; if (x + w < 0 || x > ch.pw) continue; x = clamp(x, 3, ch.pw - w - 3);
       // ch.head = ความสูงของแถบราคาแท่งมุมบน ป้ายต้องอยู่ใต้แถบนั้น · p.lo p.hi = เขตที่ป้ายนี้ห้ามออก เช่น SL ต้องอยู่ถูกฝั่งของจุดเข้า
       const lid = (ch.head || 0) + h / 2 + 2, floor = ch.ph - h / 2 - 2, row = p.set ? rows[p.set] || (rows[p.set] = []) : [], y0 = clamp(p.y, lid, floor); let y = null;      // row = ป้ายชุดเดียวกันที่วางไปแล้ว [ตำแหน่งจริง, ที่วาง] หลบป้ายอื่นได้แต่ห้ามสลับลำดับกันเอง
@@ -124,6 +128,7 @@ class Show {
       else { if (Math.abs(y - p.y) > 12) { c.strokeStyle = p.line || p.fg || COL.ink; c.globalAlpha = g.a * 0.5; c.lineWidth = 1; c.beginPath(); c.moveTo(x + 8, y); c.lineTo(x + 8, p.y); c.stroke(); c.globalAlpha = g.a; } ch.pill(c, x, y, p.text, Object.assign({}, p, { align: 'left' })); }
       c.restore();
     }
+    if (!seated) seat(ch.kept, put);
   }
 
   orbAt(ch, T) {                                                  // ตำแหน่งลูกแก้ว: ก่อตัวแล้วไล่ส่องไปตามราคา
@@ -242,7 +247,7 @@ function levelPills(h, X, tx) {
     const g = G.find(g => Math.abs(g.y - q.y) < (q.open ? 11 : 5)); if (!g) G.push({ y: q.y, open: q.open, L: [q] }); else if (!q.open || g.L[0].s === q.s) g.L.push(q);
   }
   const text = L => { const m = new Map(); for (const q of L) m.set(q.s, (m.get(q.s) || []).concat(q.text)); return [...m].map(([s, n]) => n.join(' ') + (wide ? ' ' + s : '')).join(wide ? ' · ' : ' '); };
-  return G.map(g => ({ word: g.L.map(q => [q.text, { p: q.p, q: q.q }]), x: wide ? 8 : 44, y: g.y, text: text(g.L), fg: TEAM.time.col, line: rgba(TEAM.time.col, g.open ? 0.35 : 0.7), size: 10.5, align: 'left', near: true, pri: g.open ? 1.5 : 3.5 }));
+  return G.map(g => ({ word: g.L.map(q => [q.text, { p: q.p, q: q.q }]), from: Math.min(...g.L.map(q => h.index(q.t))), x: wide ? 8 : 44, y: g.y, text: text(g.L), fg: TEAM.time.col, line: rgba(TEAM.time.col, g.open ? 0.35 : 0.7), size: 10.5, align: 'left', near: true, pri: g.open ? 1.5 : 3.5 }));
 }
 const cutPills = (h, X) => { let x0 = -99; if (X.u === 'M' || X.u === 'Y') return [];      // แกนเวลาบอกเดือนกับปีตรงเส้นอยู่แล้ว
   return cuts(h, X).flatMap(q => { const x = h.X(q.i) - h.bw / 2; if (x - x0 < 46) return []; x0 = x; return [{ word: [['cut', { a: q.text, t: q.t, u: X.u }]], free: true, x: x + 3, y: h.ph - 9, text: q.text, fg: TEAM.time.col, size: 10.5, align: 'left', pri: q.big ? 1.2 : 1.1 }]; }); };
@@ -267,7 +272,7 @@ function cone(c, h, Z, k, a, old) {
 // ป้ายขอบบนกับขอบล่างตอนจบ: จุดที่อยู่นอกจอ ป้ายเกาะขอบพร้อมลูกศรชี้ไปทางนั้น
 const conePills = (h, Z, tx) => [1, -1].map(s => {
   const p = Z.R.at(Z.c, s * Z.R.q8), y = h.Y(p), top = (h.head || 0) + 14, low = h.ph - 14, xe = h.XT(Z.R.end), room = xe + 124 < h.pw, v = y < top ? 1 : y > low ? -1 : 0, u = xe > h.pw ? 1 : 0;
-  return { word: [[s > 0 ? 'กรอบบน' : 'กรอบล่าง', { p, s, Z }]], x: room ? xe + 7 : Math.min(xe - 5, h.pw - 3), y: clamp(y, top, low), text: `${s > 0 ? 'กรอบบน' : 'กรอบล่าง'} ${tx(p)}${v || u ? ' ' + (u ? { 1: '↗', 0: '→', '-1': '↘' } : { 1: '↑', '-1': '↓' })[v] : ''}`, fg: TEAM.reach.col, line: rgba(TEAM.reach.col, 0.6), size: h.pw < 480 ? 10.5 : 11.5, align: room ? 'left' : 'right', pri: 6.4 };
+  return { word: [[s > 0 ? 'กรอบบน' : 'กรอบล่าง', { p, s, Z }]], from: h.index(Z.R.now), x: room ? xe + 7 : Math.min(xe - 5, h.pw - 3), y: clamp(y, top, low), text: `${s > 0 ? 'กรอบบน' : 'กรอบล่าง'} ${tx(p)}${v || u ? ' ' + (u ? { 1: '↗', 0: '→', '-1': '↘' } : { 1: '↑', '-1': '↓' })[v] : ''}`, fg: TEAM.reach.col, line: rgba(TEAM.reach.col, 0.6), size: h.pw < 480 ? 10.5 : 11.5, align: room ? 'left' : 'right', pri: 6.4 };
 });
 const sdAt = (R, t) => { const P = R.path; let i = 1; while (i < P.length - 1 && P[i][0] < t) i++; const [a, b] = [P[i - 1], P[i]]; return mix(a[1], b[1], clamp((t - a[0]) / (b[0] - a[0]), 0, 1)); };
 /* ช่องว่างตอนเปิดตลาดที่ยังไม่ปิด: จากราคาปิดรอบก่อนถึงราคาเปิด (เล็กกว่าหนึ่งในสี่ของที่แกว่งปกติต่อวันไม่วาด) */
@@ -281,18 +286,39 @@ const Build = {
   // เส้นวันและสัปดาห์แบบเปิดค้างไว้ (อินดิเคเตอร์) วาดบนชั้นฐานใต้แท่งเทียน
   lines(c, h, X, tx) {
     if (!X) return; const J = jumped(X); if (J) jumpBox(c, h, J, 1); cuts(h, X).forEach(q => cutLine(c, h, q, 1)); levels(X).forEach(q => levelLine(c, h, q, 1));
-    const put = []; for (const p of (J ? [jumpPill(h, J)] : []).concat(levelPills(h, X, tx), cutPills(h, X))) { if (p.y < (h.head || 0) + 11 || p.y > h.ph || put.some(q => Math.abs(q - p.y) < 18) && !p.free) continue; if (p.free) { c.font = `600 10.5px ${FONT}`; c.fillStyle = p.fg; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(p.text, p.x, p.y); h.spot(c, p.x, p.y - 6.5, c.measureText(p.text).width, 13, p.word); } else { put.push(p.y); h.spot(c, p.x, p.y - 9.5, h.pill(c, p.x, p.y, p.text, p), 19, p.word); } }
+    const put = []; for (const p of (J ? [jumpPill(h, J)] : []).concat(levelPills(h, X, tx), cutPills(h, X))) { if (p.y < (h.head || 0) + 11 || p.y > h.ph || p.from > h.r || put.some(q => Math.abs(q - p.y) < 18) && !p.free) continue; if (p.free) { c.font = `600 10.5px ${FONT}`; c.fillStyle = p.fg; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(p.text, p.x, p.y); h.spot(c, p.x, p.y - 6.5, c.measureText(p.text).width, 13, p.word); } else { put.push(p.y); h.spot(c, p.x, p.y - 9.5, h.pill(c, p.x, p.y, p.text, p), 19, p.word); } }
   },
-  // เวลาข่าวแรง: เส้นตั้งตรงเวลาประกาศ (วาดในที่ว่างข้างหน้าด้วย) ชั้นฐานวาดเส้นแล้วจองที่ป้ายไว้ใน h.kept ชั้นบน (top) วาดป้าย · อันที่ใกล้ตอนนี้ได้ที่ก่อน · now = เวลาที่ดูอยู่
-  news(c, h, L, now, top) {
-    if (top) { for (const [x, y, X, Y, s, on, q] of h.kept) { h.pill(c, x, (y + Y) / 2, s, on ? { fg: '#14110a', bg: '#fff', align: 'left' } : { line: 'rgba(255,255,255,.45)', align: 'left' }); h.spot(c, x, y, X - x, Y - y, [['news', q]]); } return; }
-    c.lineWidth = 1; c.setLineDash([2, 3]); c.font = `600 11.5px ${FONT}`;
-    for (const q of L.slice().sort((a, b) => Math.abs(a.t - now) - Math.abs(b.t - now))) {
-      const on = q.t > now, X = h.XT(q.t), s = on ? `${q.k} ${h.stamp(q.t).slice(-5)}` : q.k, w = c.measureText(s).width + 14, y = h.ph - 26, x = clamp(X - w / 2, 3, h.pw - w - 3), l = Math.round(X) + 0.5;
-      c.strokeStyle = on ? 'rgba(255,255,255,.62)' : 'rgba(255,255,255,.3)'; c.beginPath(); c.moveTo(l, (h.head || 0) + 4); c.lineTo(l, h.ph); c.stroke();
-      if (X > -w / 2 && X < h.pw + w / 2 && !h.kept.some(r => x < r[2] + 3 && x + w > r[0] - 3)) h.kept.push([x, y - 9.5, x + w, y + 9.5, s, on, q]);
+  /* เวลาข่าวแรง: เส้นตั้งตรงเวลาประกาศ (วาดในที่ว่างข้างหน้าด้วย) · กราฟวันบอกว่าแท่งไหนมีข่าว กราฟสัปดาห์บอกแค่ข่าวถัดไป
+   * now = เวลาที่ดูอยู่ · next = ข่าวถัดไป ถ้าไม่ได้อยู่ในช่วงที่เห็น ป้ายจะเกาะขอบจอพร้อมลูกศร จะได้รู้เสมอว่าข่าวถัดไปเมื่อไหร่
+   * ชั้นฐานวาดเส้นแล้วจองที่ป้ายไว้ใน h.kept (ดู seat) ชั้นบน (top) วาดป้าย · อันที่ใกล้ตอนนี้ได้ที่ก่อน อันที่ชนกันขึ้นไปแถวบน */
+  news(c, h, L, now, next, top) {
+    if (top) {
+      for (const [x, y, X, Y, s, o, q, , l, off] of h.kept) {
+        if (o.tiny) { c.strokeStyle = o.tick; c.lineWidth = 1; c.beginPath(); c.moveTo(l, off ? h.ph - 6 : Y); c.lineTo(l, h.ph); c.stroke(); }
+        if (off) { h.spot(c, l - 4, h.ph - 12, 8, 12, [['news', q]]); continue; }
+        if (o.tiny) { c.fillStyle = 'rgba(7,9,10,.74)'; c.fillRect(x, y, X - x, Y - y); c.font = `600 10.5px ${FONT}`; c.fillStyle = o.fg; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(s, x + 2, (y + Y) / 2 + 0.5); } else h.pill(c, x, (y + Y) / 2, s, o);
+        h.spot(c, x, y, X - x, Y - y, [['news', q]]);
+      }
+      return;
     }
-    c.setLineDash([]);
+    const step = h.meta.step, day = step >= 86400, lid = (h.head || 0) + 14, B = h.ph;
+    const clock = t => { const d = new Date((t + h.meta.tz * 3600) * 1000), z = v => String(v).padStart(2, '0'); return [`${d.getUTCDate()} ${MON[d.getUTCMonth()]}`, `${z(d.getUTCHours())}:${z(d.getUTCMinutes())}`, DAYS[d.getUTCDay()]]; };
+    if (next) {
+      const X = h.XT(next.t), [d, t, w] = clock(next.t), side = X > h.pw ? 1 : X < 0 ? -1 : 0;
+      if (side || step > 86400) {
+        const s = `${side < 0 ? '← ' : ''}ข่าว ${next.k} ${w} ${d} ${t}${side > 0 ? ' →' : ''}`; c.font = `600 11.5px ${FONT}`; const W = c.measureText(s).width + 14, R = h.pw - W - 4, [x, z] = side < 0 ? [4, R] : [R, 4];
+        h.kept.push([0, 0, W, 19, s, { fg: '#fff', line: 'rgba(255,255,255,.6)', align: 'left', pin: true }, next, [[x, B - 26], [x, B - 48], [x, B - 70], [x, lid], [x, lid + 22], [z, B - 26], [z, B - 48]]]);
+      }
+    }
+    if (step > 86400) return seat(h.kept, []); const names = !day || h.bw * 30 > 56;      // กราฟวันที่ซูมออกจนเดือนหนึ่งแคบเกินจะเขียนชื่อ เหลือแค่ขีด แตะดูได้เหมือนเดิม
+    for (const q of L.slice().sort((a, b) => Math.abs(a.t - now) - Math.abs(b.t - now))) {
+      const on = q.t > now, i = h.index(q.t), X = day ? h.X(i < h.end ? i : i + Math.floor((q.t - h.D.t[i]) / step)) : h.XT(q.t), [d, t] = clock(q.t), s = on ? `${q.k} ${day ? d : t}` : q.k, l = Math.round(X) + 0.5; if (X < -40 || X > h.pw + 40) continue;
+      c.font = `600 ${day ? 10.5 : 11.5}px ${FONT}`; const w = c.measureText(s).width + (day ? 4 : 14), x = clamp(X - w / 2, 3, h.pw - w - 3), named = names && X > -w / 2 && X < h.pw + w / 2, tick = on ? 'rgba(255,255,255,.62)' : day ? 'rgba(255,255,255,.45)' : 'rgba(255,255,255,.3)';
+      if (!day || !named) { c.lineWidth = 1; c.setLineDash(day ? [] : [2, 3]); c.strokeStyle = tick; c.beginPath(); c.moveTo(l, day ? B - 6 : (h.head || 0) + 4); c.lineTo(l, B); c.stroke(); c.setLineDash([]); }
+      if (named) h.kept.push([0, 0, w, day ? 13 : 19, s, day ? { tiny: true, tick, fg: on ? '#fff' : 'rgba(255,255,255,.72)' } : on ? { fg: '#14110a', bg: '#fff', align: 'left' } : { line: 'rgba(255,255,255,.45)', align: 'left' }, q, (day ? [14, 28, 42, 56] : [26, 48, 70, 92, B - lid]).map(k => [x, B - k]), l]);
+      else h.spot(c, X - 4, B - 12, 8, 12, [['news', q]]);
+    }
+    seat(h.kept, []);
   },
   // แถบสว่างตรงช่วงตลาดหุ้นเปิด รวมรอบถัดไปในที่ว่างข้างหน้า
   hours(c, h) {
@@ -307,7 +333,7 @@ const Build = {
     const L2 = [], a = h.time(Math.floor(h.l)), z = h.time(Math.ceil(h.r)) + h.meta.step;
     if (h.meta.step <= 3600) for (const q of L) { if (!q.full || q.end > now || q.end < a || q.R.now > z) continue; cone(c, h, q, 1, 0.7, true); L2.push(q); }
     for (const q of L2) { const x = h.XT(q.end), y = h.Y(q.p); dot(c, x, y, 6, COL.bg); dot(c, x, y, 4.4, TEAM.reach.col); if (!q.ok) dot(c, x, y, 2.6, COL.bg); }
-    if (!Z) return; cone(c, h, Z, 1, 1); for (const p of conePills(h, Z, tx)) { const w = h.pill(c, p.x, p.y, p.text, p); h.spot(c, p.align === 'right' ? p.x - w : p.x, p.y - 9.5, w, 19, p.word); }
+    if (!Z) return; cone(c, h, Z, 1, 1); for (const p of conePills(h, Z, tx)) { if (p.from > h.r) continue; const w = h.pill(c, p.x, p.y, p.text, p); h.spot(c, p.align === 'right' ? p.x - w : p.x, p.y - 9.5, w, 19, p.word); }
   },
   // o: { plan, fut (จำนวนแท่งอนาคตที่เว้นไว้), from, wide, tx(ราคา→ข้อความ), time เส้นวันและสัปดาห์, far กรอบราคาของหุ้น }
   analysis(ch, r, o) {
@@ -325,23 +351,23 @@ const Build = {
 
     const pickL = (L, s) => (p && p.s === s && L.find(x => x.p === p.tp2)) || L.find(x => Math.abs(x.p - r.c) >= 1.2 * a) || L[0];
     [[pickL(r.liq.ssl, -1), 'SSL', 150], [pickL(r.liq.bsl, 1), 'BSL', 900]].forEach(([x, nm, at], n) => { if (x) I.push({ ag: 'liq', at, ms: 520, say: n ? null : 'liq', cur: k => [mix(x.i, R1 + 2, k), x.p],
-      draw: (c, h, k) => { hline(c, h, x.i, mix(x.i, R1 + 40, k), x.p, COL.sky, { solid: e }); dot(c, h.X(x.i), h.Y(x.p), 2.4); }, pills: h => [{ word: [[nm, { p: x.p }]], x: Math.min(h.X(e) + 4, h.pw - 60), y: h.Y(x.p), text: nm, fg: COL.sky, line: COL.sky, dot: COL.sky, align: 'right', pri: 6 }] }); });
+      draw: (c, h, k) => { hline(c, h, x.i, mix(x.i, R1 + 40, k), x.p, COL.sky, { solid: e }); dot(c, h.X(x.i), h.Y(x.p), 2.4); }, pills: h => [{ word: [[nm, { p: x.p }]], from: x.i, x: Math.min(h.X(e) + 4, h.pw - 60), y: h.Y(x.p), text: nm, fg: COL.sky, line: COL.sky, dot: COL.sky, align: 'right', pri: 6 }] }); });
 
     const near = (L, f) => L.filter(f).sort((u, v) => Math.abs((u.top + u.bot) / 2 - r.c) - Math.abs((v.top + v.bot) / 2 - r.c))[0];
     const own = (L, s, kind) => p && p.kind === kind && p.s === s ? p.area.src : null;
     const sup = own(r.zones, -1, 'zone') || near(r.zones, z => z.s < 0 && z.top > r.c), dem = own(r.zones, 1, 'zone') || near(r.zones, z => z.s > 0 && z.bot < r.c);
     [[sup, 'Supply', COL.down, DN, 350], [dem, 'Demand', COL.up, UP, 1150]].forEach(([z, nm, col, fg, at], n) => { if (z) I.push({ ag: 'zone', at, ms: 560, say: n ? null : 'zone', cur: k => [mix(z.i, R1 - 1, k), z.bot],
-      draw: (c, h, k) => area(c, h, z, mix(z.i, R1 + 40, k), col), pills: h => [{ word: [[nm, { z }]], x: Math.min(h.X(e) + 4, h.pw - 60), y: h.Y((z.top + z.bot) / 2), text: nm, fg, line: col, dot: col, align: 'right', pri: 5 }] }); });
+      draw: (c, h, k) => area(c, h, z, mix(z.i, R1 + 40, k), col), pills: h => [{ word: [[nm, { z }]], from: z.i, x: Math.min(h.X(e) + 4, h.pw - 60), y: h.Y((z.top + z.bot) / 2), text: nm, fg, line: col, dot: col, align: 'right', pri: 5 }] }); });
     const gd = own(r.gaps, -1, 'gap') || near(r.gaps, z => z.s < 0 && z.top > r.c), gu = own(r.gaps, 1, 'gap') || near(r.gaps, z => z.s > 0 && z.bot < r.c);
     [[gd, 620], [gu, 1320]].forEach(([z, at], n) => { if (z) I.push({ ag: 'gap', at, ms: 460, say: n ? null : 'gap', cur: k => [mix(z.i, R1 - 3, k), z.bot],
-      draw: (c, h, k) => area(c, h, z, mix(z.i, R1 + 40, k), COL.violet, true), pills: h => [{ word: [['FVG', { z }]], x: Math.min(h.X(e) + 4, h.pw - 60), y: h.Y((z.top + z.bot) / 2), text: 'FVG', fg: '#cfc5ff', line: COL.violet, dot: COL.violet, align: 'right', pri: 4 }] }); });
+      draw: (c, h, k) => area(c, h, z, mix(z.i, R1 + 40, k), COL.violet, true), pills: h => [{ word: [['FVG', { z }]], from: z.i, x: Math.min(h.X(e) + 4, h.pw - 60), y: h.Y((z.top + z.bot) / 2), text: 'FVG', fg: '#cfc5ff', line: COL.violet, dot: COL.violet, align: 'right', pri: 4 }] }); });
 
     const L = r.leg; if (L) { const FL = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
       I.push({ ag: 'fibo', at: 480, ms: 640, say: 'fibo', cur: k => [mix(L.a.i, L.b.i, k), mix(L.a.p, L.b.p, k)], draw: (c, h, k) => { c.setLineDash([2, 4]); c.beginPath(); c.moveTo(h.X(L.a.i), h.Y(L.a.p)); c.lineTo(h.X(mix(L.a.i, L.b.i, k)), h.Y(mix(L.a.p, L.b.p, k))); c.strokeStyle = rgba(COL.gold, 0.8); c.lineWidth = 1.4; c.stroke(); c.setLineDash([]); } });
       I.push({ ag: 'fibo', at: 1240, ms: 560, cur: k => [mix(L.a.i, e, k), L.at(mix(0.5, 0.786, k))],
         draw: (c, h, k) => { const x0 = h.X(L.a.i), x1 = h.X(mix(L.a.i, e + 1, k)), ya = h.Y(L.at(0.618)), yb = h.Y(L.at(0.786)); c.fillStyle = rgba(COL.gold, 0.055); c.fillRect(x0, Math.min(ya, yb), x1 - x0, Math.abs(ya - yb));
           for (const f of FL) { const y = Math.round(h.Y(L.at(f))) + 0.5, main = f === 0.5 || f === 0.618 || f === 0.786 || f === 1; c.strokeStyle = rgba(COL.gold, main ? 0.55 : 0.2); c.lineWidth = 1; c.beginPath(); c.moveTo(x0, y); c.lineTo(x1, y); c.stroke(); } },
-        pills: h => [0.5, 0.618, 0.786, 1].map(f => ({ word: [['Fibo', { a: String(f), f, p: L.at(f) }]], x: big ? Math.max(6, h.X(L.a.i) + 6) : 6, y: h.Y(L.at(f)), text: String(f), fg: COL.gold, line: rgba(COL.gold, 0.6), size: 10.5, align: 'left', set: 'fibo', pri: f === 0.618 ? 3 : 2 })) });
+        pills: h => [0.5, 0.618, 0.786, 1].map(f => ({ word: [['Fibo', { a: String(f), f, p: L.at(f) }]], from: L.a.i, x: big ? Math.max(6, h.X(L.a.i) + 6) : 6, y: h.Y(L.at(f)), text: String(f), fg: COL.gold, line: rgba(COL.gold, 0.6), size: 10.5, align: 'left', set: 'fibo', pri: f === 0.618 ? 3 : 2 })) });
     }
     const X = o.time; if (X) {
       const C = cuts(ch, X), H = levels(X), q0 = C.length ? C[C.length - 1].i - 0.5 : e;
