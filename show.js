@@ -293,8 +293,8 @@ const Build = {
    * ชั้นฐานวาดเส้นแล้วจองที่ป้ายไว้ใน h.kept (ดู seat) ชั้นบน (top) วาดป้าย · อันที่ใกล้ตอนนี้ได้ที่ก่อน อันที่ชนกันขึ้นไปแถวบน */
   news(c, h, L, now, next, top) {
     if (top) {
+      for (const [, , , Y, , o, , , l, off] of h.kept) if (o.tiny) { c.strokeStyle = o.tick; c.lineWidth = 1; c.beginPath(); c.moveTo(l, off ? h.ph - 6 : Y); c.lineTo(l, h.ph); c.stroke(); }      // ขีดทั้งหมดก่อน ป้ายทีหลัง ขีดจึงไม่ทับชื่อ
       for (const [x, y, X, Y, s, o, q, , l, off] of h.kept) {
-        if (o.tiny) { c.strokeStyle = o.tick; c.lineWidth = 1; c.beginPath(); c.moveTo(l, off ? h.ph - 6 : Y); c.lineTo(l, h.ph); c.stroke(); }
         if (off) { h.spot(c, l - 4, h.ph - 12, 8, 12, [['news', q]]); continue; }
         if (o.tiny) { c.fillStyle = 'rgba(7,9,10,.74)'; c.fillRect(x, y, X - x, Y - y); c.font = `600 10.5px ${FONT}`; c.fillStyle = o.fg; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(s, x + 2, (y + Y) / 2 + 0.5); } else h.pill(c, x, (y + Y) / 2, s, o);
         h.spot(c, x, y, X - x, Y - y, [['news', q]]);
@@ -310,12 +310,13 @@ const Build = {
         h.kept.push([0, 0, W, 19, s, { fg: '#fff', line: 'rgba(255,255,255,.6)', align: 'left', pin: true }, next, [[x, B - 26], [x, B - 48], [x, B - 70], [x, lid], [x, lid + 22], [z, B - 26], [z, B - 48]]]);
       }
     }
-    if (step > 86400) return seat(h.kept, []); const names = !day || h.bw * 30 > 56;      // กราฟวันที่ซูมออกจนเดือนหนึ่งแคบเกินจะเขียนชื่อ เหลือแค่ขีด แตะดูได้เหมือนเดิม
+    if (step > 86400) return seat(h.kept, []);
+    const fits = q => !day || q === next || h.bw * 30 > (window.News.KIND[q.k].calm < 3600 ? 120 : 56);      // กราฟวันที่เดือนหนึ่งแคบเกินจะเขียนชื่อ เหลือแค่ขีด แตะดูได้เหมือนเดิม · ข่าวที่เบากว่า (PPI PCE) ต้องกว้างกว่าถึงจะเขียน · ข่าวถัดไปเขียนเสมอ
     for (const q of L.slice().sort((a, b) => Math.abs(a.t - now) - Math.abs(b.t - now))) {
       const on = q.t > now, i = h.index(q.t), X = day ? h.X(i < h.end ? i : i + Math.floor((q.t - h.D.t[i]) / step)) : h.XT(q.t), [d, t] = clock(q.t), s = on ? `${q.k} ${day ? d : t}` : q.k, l = Math.round(X) + 0.5; if (X < -40 || X > h.pw + 40) continue;
-      c.font = `600 ${day ? 10.5 : 11.5}px ${FONT}`; const w = c.measureText(s).width + (day ? 4 : 14), x = clamp(X - w / 2, 3, h.pw - w - 3), named = names && X > -w / 2 && X < h.pw + w / 2, tick = on ? 'rgba(255,255,255,.62)' : day ? 'rgba(255,255,255,.45)' : 'rgba(255,255,255,.3)';
+      c.font = `600 ${day ? 10.5 : 11.5}px ${FONT}`; const w = c.measureText(s).width + (day ? 4 : 14), x = clamp(X - w / 2, 3, h.pw - w - 3), named = fits(q) && X > -w / 2 && X < h.pw + w / 2, tick = on ? 'rgba(255,255,255,.62)' : day ? 'rgba(255,255,255,.45)' : 'rgba(255,255,255,.3)';
       if (!day || !named) { c.lineWidth = 1; c.setLineDash(day ? [] : [2, 3]); c.strokeStyle = tick; c.beginPath(); c.moveTo(l, day ? B - 6 : (h.head || 0) + 4); c.lineTo(l, B); c.stroke(); c.setLineDash([]); }
-      if (named) h.kept.push([0, 0, w, day ? 13 : 19, s, day ? { tiny: true, tick, fg: on ? '#fff' : 'rgba(255,255,255,.72)' } : on ? { fg: '#14110a', bg: '#fff', align: 'left' } : { line: 'rgba(255,255,255,.45)', align: 'left' }, q, (day ? [14, 28, 42, 56] : [26, 48, 70, 92, B - lid]).map(k => [x, B - k]), l]);
+      if (named) h.kept.push([0, 0, w, day ? 13 : 19, s, day ? { tiny: true, pin: q === next, tick, fg: on ? '#fff' : 'rgba(255,255,255,.72)' } : on ? { fg: '#14110a', bg: '#fff', align: 'left' } : { line: 'rgba(255,255,255,.45)', align: 'left' }, q, (!day ? [26, 48, 70, 92, B - lid] : q === next ? [14, 28, 42, 56, 70, 84, 98, 112, 126, B - lid] : [14, 28, 42, 56]).map(k => [x, B - k]), l]);
       else h.spot(c, X - 4, B - 12, 8, 12, [['news', q]]);
     }
     seat(h.kept, []);
