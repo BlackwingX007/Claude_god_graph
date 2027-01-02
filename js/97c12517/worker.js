@@ -1,0 +1,1 @@
+importScripts("engine.js","lab.js"),onmessage=({data:{id:e,D:s,sec:n,step:a,day:i}})=>{const p=Engine.prepare(n===a?s:Engine.resample(s,n)),d=i||Engine.resample(s,86400);p.day=()=>d,postMessage({id:e,done:Engine.study(p,s=>postMessage({id:e,p:s}))})};

@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>ส่องกราฟ AI</title>
+<meta name="claude:search" content="กราฟแท่งเทียนทองคำ บิตคอยน์ เหรียญคริปโต และหุ้นสหรัฐ (NVDA TSLA AAPL) ที่มีทีมผู้ช่วยตัวเล็กเรืองแสงวิ่งออกจากลูกแก้ว AI มาวาดสวิง สภาพคล่อง Supply Demand FVG Fibonacci RSI และแผนเข้า SL TP ให้ดูสดบนกราฟ มีกราฟตั้งแต่ 1 นาทีถึงวันและสัปดาห์ ค้นหาเหรียญกับหุ้นได้ ติดดาวให้เรดาร์ไล่หาแผนให้ และเส้นเวลาข่าวแรง CPI PPI PCE NFP เฟด เล่นย้อนเวลาทีละแท่ง เปิดอินดิเคเตอร์ นับคลื่น Elliott เทียบอดีต ลอง SL/TP 36 แบบ คำนวณขนาดไม้ และเปิด CSV ของตัวเอง หน้าตาพื้นดำเส้นนีออน คล้าย TradingView แนว SMC ICT, day week timeframe, previous day high low, AI chart analysis, plan scanner, economic calendar, backtest, bar replay.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+/* กติกาสี: เขียว/แดงใช้กับทิศทางราคาเท่านั้น ปุ่มที่กำลังใช้และเสียงของ AI เป็นสีงาช้าง */
+:root{color-scheme:dark;--bg:#07090a;--panel:#0d1112;--raise:#192022;--line:#20292b;--ink:#e9efec;--dim:#9ba8a5;--ivory:#f4ead2;--up:#5fe3b3;--down:#ff7f8a;--f:"IBM Plex Sans Thai","Noto Sans Thai",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--f);font-variant-numeric:tabular-nums;overflow:hidden;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;
+  display:grid;grid-template:auto auto minmax(0,1fr) auto auto auto/minmax(0,1fr);padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px)}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
+svg{display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:2px solid var(--ivory);outline-offset:-2px}
+[hidden]{display:none!important}
+.up{color:var(--up)}.down{color:var(--down)}.dim{color:var(--dim)}.ink{color:var(--ink)}
+
+/* แถบบน */
+body>header{display:contents}
+.top{grid-row:1;display:flex;align-items:center;gap:6px;padding:calc(env(safe-area-inset-top,0px) + 2px) 8px 0 12px}
+/* ที่ไม่พอ: ชื่อแอปตกลงบรรทัดล่างแล้วถูกตัด เหลือแต่โลโก้ ราคากับแท็บจึงมีที่เสมอ */
+h1{margin:0 auto 0 0;flex:0 999 auto;display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;height:34px;min-width:34px;overflow:hidden;font:700 20px/34px "Bai Jamjuree",var(--f);white-space:nowrap}
+h1 canvas{width:34px;height:34px}
+#price{display:none;flex:none;text-align:right;white-space:nowrap}#sym,#when{flex:none}
+.live #price{display:block}
+#price b{display:block;font:600 17px/1.2 var(--f)}
+#price small{display:block;font-size:13px;line-height:1.25}
+.seg{display:flex}
+.seg button{min-width:44px;height:44px;padding:0 9px;border:solid transparent;border-width:4px 0;background-clip:padding-box;border-radius:14px;color:var(--dim);font-weight:600;white-space:nowrap}
+.seg button[aria-pressed=true]{color:var(--ivory);background:var(--raise)}
+/* จุดของเรดาร์: ▲ เขียว = มีแผน LONG, ▼ แดง = SHORT, จุดกลม = ตัวอื่นมีแผน */
+.seg button,#more{position:relative}
+:is(.seg button,#more):not([data-p=""])[data-p]::after{content:"";position:absolute;top:2px;right:4px;width:9px;height:8px;background:var(--up);clip-path:polygon(50% 0,100% 100%,0 100%)}
+.seg button[data-p=S]::after{background:var(--down)!important;clip-path:polygon(0 0,100% 0,50% 100%)!important}
+:is(.seg button,#more)[data-p=any]::after{background:var(--ivory)!important;clip-path:circle(3.5px)!important}
+.tools{grid-row:2;display:flex;align-items:center;justify-content:space-between;gap:4px;padding:0 8px 2px;border-bottom:1px solid var(--line)}
+#when{height:44px;padding:0 8px;border:solid transparent;border-width:4px 0;background-clip:padding-box;display:flex;align-items:center;gap:6px;font-weight:600;border-radius:14px;white-space:nowrap}
+#when svg{width:18px;height:18px;color:var(--dim)}
+#when[aria-expanded=true]{color:var(--ivory);background:var(--raise)}
+#when i{display:none;width:8px;height:8px;border-radius:50%;background:var(--ivory);animation:beat 2.4s infinite}
+#when:is([data-s=on],[data-s=poll],[data-s=wait],[data-s=lost]) i{display:block}
+#when:is([data-s=on],[data-s=poll],[data-s=wait],[data-s=lost]) svg{order:2}
+#when:is([data-s=on],[data-s=poll]){color:var(--ivory)}
+#when:is([data-s=wait],[data-s=lost]) i{background:none;box-shadow:inset 0 0 0 2px var(--dim)}
+@keyframes beat{50%{opacity:.3}}
+#more{flex:none;margin-left:-6px;color:var(--ink)}#more[aria-expanded=true]{color:var(--ivory);background:var(--raise)}
+#dock,#keys{display:none}
+claude-share{--claude-color:var(--ink);--claude-background:transparent;--claude-font-family:var(--f)}
+
+/* กราฟ */
+#stage{grid-row:3;position:relative;overflow:hidden;container:stage/inline-size}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#legend{position:absolute;left:10px;top:7px;right:66px;pointer-events:none;font-size:13px;line-height:1.5;text-shadow:0 0 3px var(--bg),0 0 6px var(--bg),0 0 9px var(--bg)}
+#legend b{font-weight:600;font-size:14px}
+#legend span{margin-right:7px;white-space:nowrap}
+#legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+#legend button{pointer-events:auto;min-height:44px;margin-top:4px;padding:0 14px;border-radius:11px;background:var(--ivory);color:#16130b;font-size:14px;font-weight:600;text-shadow:none}
+#legend>div{width:fit-content;max-width:100%}
+/* คำอธิบายป้ายที่แตะ */
+#word{position:fixed;z-index:3;left:8px;top:8px;width:min(312px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain;padding:11px 14px 13px;border-radius:13px;background:var(--raise);box-shadow:0 0 0 1px #3a474a,0 10px 30px rgba(0,0,0,.65);animation:pop .14s ease-out}
+#word .ico{position:sticky;top:-11px;float:right;margin:-11px -14px 0 0}
+#word b{font-weight:600;font-size:16px}
+#word p{margin:3px 0 0}
+#word .val{color:var(--ivory);font-weight:600}
+#word .btn{display:flex;align-items:center;gap:8px;width:100%;justify-content:center;margin-top:10px;background:#2c393c}#word .btn svg{flex:none;width:20px;height:20px}
+#word div+div{margin-top:10px;padding-top:9px;border-top:1px solid #34413f}
+@keyframes pop{from{opacity:0;transform:translateY(4px)}}
+#load{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;background:var(--bg);text-align:center;padding:24px}
+#load canvas{position:static;width:96px;height:96px}
+#toast{display:flex;align-items:center;justify-content:center;gap:10px;position:absolute;z-index:1;left:50%;bottom:38px;transform:translateX(-50%);background:var(--ivory);color:#16130b;font-weight:600;padding:8px 14px;border-radius:10px;width:max-content;max-width:calc(100% - 32px);text-align:center}
+
+#toast button{flex:none;min-height:44px;margin:-4px -8px -4px 0;padding:0 14px;border-radius:9px;background:#16130b;color:var(--ivory)}
+
+/* ย้อนเวลา */
+#play{grid-row:4;display:grid;grid-template-columns:repeat(6,1fr) auto;align-items:center;padding:0 8px;border-top:1px solid var(--line)}
+#play input{grid-column:1/-1;margin:0 6px;height:36px;accent-color:var(--ivory)}
+#play button{height:44px;display:grid;place-items:center;border-radius:10px;font-weight:600;white-space:nowrap;padding:0 6px}
+#play button svg{width:22px;height:22px}
+#go[aria-pressed=true]{color:#16130b;background:var(--ivory)}
+
+/* การ์ดสรุป */
+#card{grid-row:5;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;margin:8px 10px 0;padding:0 12px;height:78px;overflow:hidden;border-radius:13px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line);text-align:left}
+#card>svg{width:18px;height:18px;color:var(--dim)}
+#card canvas{width:36px;height:36px}
+#card b{display:block;font-weight:600;line-height:1.35}
+#card small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:13.5px;line-height:1.4;color:var(--dim)}
+.badge{flex:none;display:inline-grid;place-items:center;font-weight:700;line-height:1.2;padding:7px 9px;border-radius:9px;color:#fff;background:#2c3538;white-space:nowrap}
+.badge.L{background:#168a62}.badge.S{background:#cf2f42}
+
+/* เมนูหลัก */
+nav{grid-row:6;display:grid;grid-template-columns:1.32fr 1fr .92fr 1.22fr .92fr;gap:3px;padding:7px 7px calc(7px + env(safe-area-inset-bottom,0px))}
+nav button{height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:12px;font-size:13px;font-weight:600;line-height:1.25;color:var(--dim);white-space:nowrap}
+nav svg{width:22px;height:22px}
+nav button[aria-pressed=true]{color:var(--ivory);background:var(--raise)}
+nav #ai{background:var(--ivory);color:#16130b;font-size:14px}
+nav #ai:active{background:#fff}
+
+/* แผงรายละเอียด: มือถือ = ดันกราฟขึ้น ไม่ทับกราฟ */
+#side{display:none;flex-direction:column;background:var(--panel)}
+.open{grid-template-rows:auto minmax(0,1fr) 56%}
+.open .tools,.open #play,.open #card,.open nav{display:none}
+.open #stage{grid-row:2}
+.open #side{display:flex;grid-row:3;border-radius:16px 16px 0 0;box-shadow:0 -1px 0 var(--line);animation:up .24s cubic-bezier(.2,.8,.3,1)}
+/* หน้าค้นหาใช้พื้นที่ใต้หัวทั้งหมด กราฟอยู่ข้างใต้เท่าเดิม */
+.open.tall #side{grid-area:2/1/4/2;position:relative;z-index:2}.open.tall #stage{grid-area:2/1;visibility:hidden}
+@keyframes up{from{transform:translateY(40px);opacity:.4}}
+#side>div:first-child{flex:none;min-height:53px;display:flex;align-items:center;gap:4px;padding:4px 6px 4px 16px;border-bottom:1px solid var(--line)}
+#side h2{margin:0 auto 0 0;font:600 17px/1.3 var(--f)}
+.ico{width:44px;height:44px;display:grid;place-items:center;border-radius:10px;color:var(--dim)}
+.ico svg{width:22px;height:22px}
+#view{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))}
+section{padding:14px 16px;border-bottom:1px solid var(--line)}
+section:last-child{border:0}
+h3{margin:0 0 6px;font:600 15px/1.4 var(--f)}
+p{margin:0 0 8px}p:last-child{margin:0}
+small,.small{font-size:13.5px;line-height:1.5}
+.head{display:flex;align-items:center;gap:10px}
+.head b{display:block;font-size:17px;line-height:1.3;font-weight:600}
+.btn{min-height:44px;padding:9px 14px;border-radius:11px;background:var(--raise);font-weight:600;text-align:center}
+.btn.main{background:var(--ivory);color:#16130b}
+.btn:disabled{opacity:.5;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.row>.btn{flex:1 1 auto}
+
+/* หัวหมวดในเมนู */
+.list .ray .badge{padding-inline:0}
+.cap{padding:16px 16px 6px;color:var(--dim);font-size:13.5px}.list+.cap{padding-top:20px}
+.shot{display:block;width:100%;max-height:min(52vh,560px);object-fit:contain;border-radius:11px;background:#06090a;box-shadow:inset 0 0 0 1px var(--line)}
+.sel{user-select:all;-webkit-user-select:all;word-break:break-all}
+/* เตือนราคา และไม้ที่จดไว้ */
+.lnk{min-width:44px;min-height:44px;text-align:left;font-weight:600;text-decoration:underline;text-decoration-color:#4a5a5e;text-underline-offset:4px}
+.watch td{padding:2px 0}.watch td+td{padding-left:8px}.watch td:last-child{width:44px}.watch .ico{margin-right:-10px}
+.jot{display:grid;grid-template-columns:auto minmax(0,1fr) 44px;align-items:start;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.jot:first-child{border-top:0}.jot .badge{margin-top:7px}.jot b{font-weight:600}.jot small{display:block}.jot .ico{margin-right:-10px}
+/* แถบเสี่ยง:ได้ และตารางราคา */
+.rr{display:flex;height:12px;gap:2px;margin:12px 0 10px;border-radius:6px;overflow:hidden}
+.rr i{background:#cf2f42}.rr i+i{background:#168a62;position:relative}
+.rr i u{position:absolute;inset-block:0;width:2px;background:var(--bg)}
+table{border-collapse:collapse;width:100%}table+p{margin-top:10px}
+td,th{padding:6px 0;text-align:right;font-weight:500;border-top:1px solid var(--line)}td+td,th+th{padding-left:8px}
+tr:first-child>*{border-top:0}
+th{color:var(--dim);font-size:13.5px}
+td:first-child,th:first-child{text-align:left}
+.lad td:nth-child(2){font-weight:600;font-size:16px}
+.news td{vertical-align:top}.news td:first-child small{display:block}.news td:last-child{width:1%;white-space:nowrap}
+.storm{background:var(--raise)}.storm .btn{background:#2c393c}section>b:first-child{display:block;font-weight:600;font-size:16px;margin-bottom:3px}
+a{color:var(--ivory);text-underline-offset:3px}
+.cal td:last-child{padding-left:12px;width:1%;white-space:nowrap}.cal td:first-child small{display:block}
+.far td:nth-child(2){font-weight:600}.far td:last-child{color:var(--ivory);font-weight:600}.far .here td{background:var(--raise);color:var(--ink)}
+.big{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.big b{font:600 30px/1.1 var(--f)}
+label{display:grid;gap:4px;font-size:13.5px;color:var(--dim)}
+input[type=number],input[type=text]{width:100%;height:44px;border:1px solid #333f42;border-radius:10px;background:var(--bg);color:var(--ink);padding:0 11px;font-size:16px}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px}
+.spread{display:flex;align-items:center;gap:8px}.spread input{width:84px}
+.fee{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}.fee p{flex-basis:100%}
+/* หน้าเลือกเหรียญและหุ้น */
+.finder{position:sticky;top:0;z-index:1;padding:12px 16px 4px;background:var(--panel)}
+#find{width:100%;height:46px;border:1px solid #333f42;border-radius:11px;background:var(--bg);color:var(--ink);padding:0 13px;font-size:16px;-webkit-appearance:none;appearance:none}
+.finder .seg{margin:4px -8px 0}.finder .seg button{flex:1 1 auto}
+.sort{display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid var(--line)}.sort button{min-height:44px;font-weight:600;color:var(--ivory)}
+#why{margin:0;padding:9px 16px;border-bottom:1px solid var(--line)}
+#syms li{display:flex;border-bottom:1px solid var(--line)}#syms .none{display:block;padding:18px 16px}
+.star{flex:none;width:50px;min-height:58px;display:grid;place-items:center;color:var(--dim)}.star svg{width:21px;height:21px}.star[aria-pressed=true]{color:var(--ivory)}.star[aria-pressed=true] svg{fill:currentColor}
+.go{flex:1;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:6px 16px 6px 0;text-align:left}
+.go b{display:block;font-weight:600;line-height:1.35}.go small{display:block;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.go small:not([class]),.go small[class=""]{color:var(--dim)}
+.go .px{text-align:right}.go[aria-current] b:first-child{color:var(--ivory)}
+ul{list-style:none;margin:0;padding:0}
+.why li{display:flex;gap:9px;padding:4px 0}
+.why svg{width:18px;height:18px;flex:none;margin-top:3px}
+.why .no{color:var(--dim)}.why .yes svg{color:var(--ivory)}
+.team button{width:100%;display:flex;gap:10px;align-items:flex-start;text-align:left;padding:7px 8px;margin:0 -8px;width:calc(100% + 16px);border-radius:11px}
+.team button[aria-pressed=true]{background:var(--raise)}
+.team canvas{width:32px;height:32px;flex:none;margin-top:1px}
+.team b{font-weight:600}
+.team .wait{color:#828d8a}.team .wait canvas{opacity:.4}
+.list>:is(button,a){width:100%;display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:12px;text-align:left;padding:10px 16px;min-height:64px;border-bottom:1px solid var(--line)}
+.list .ray{grid-template-columns:62px minmax(0,1fr) auto}
+section>.list{margin:0 -16px 10px}section>.list button:first-child{border-top:1px solid var(--line)}section>.list:last-child{margin-bottom:-14px}section>.list:last-child>:last-child{border-bottom:0}.list>a{color:inherit;text-decoration:none}
+.list .ico{background:var(--raise);color:var(--ivory)}
+.list b{display:block;font-weight:600}.list small{color:var(--dim)}.list .fact{display:block;color:var(--ink)}.sum p{margin:0}
+.sw{width:46px;height:27px;border-radius:14px;background:#2a3437;position:relative;flex:none;transition:background .15s}
+.sw::after{content:"";position:absolute;width:21px;height:21px;border-radius:50%;left:3px;top:3px;background:#fff;transition:transform .15s}
+[aria-checked=true] .sw{background:var(--ivory)}[aria-checked=true] .sw::after{background:#16130b;transform:translateX(19px)}
+.bar{display:grid;grid-template-columns:64px minmax(0,1fr) 46px;gap:10px;align-items:center;padding:5px 0;font-weight:600}
+.bar div{height:16px;border-radius:5px;background:var(--raise);position:relative}
+.bar i{position:absolute;inset:0 auto 0 0;border-radius:5px}
+.bar u{position:absolute;top:-3px;bottom:-3px;width:2px;background:#fff}
+.bar span:last-child{text-align:right}.bar+p{margin-top:8px}
+.heat{table-layout:fixed}
+.heat th,.heat td{border:0;text-align:center;padding:0}
+.heat th{height:32px;font-weight:500}
+.heat td button{width:100%;height:44px;font-size:13px;font-weight:600;border:1px solid var(--panel)}
+.heat td button[aria-pressed=true]{outline:2px solid #fff;outline-offset:-3px}
+.twins{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.twins button{background:var(--bg);border-radius:10px;padding:6px 8px 7px;text-align:left}
+.twins canvas{width:100%;height:58px;display:block}
+.plot{display:block;width:100%;height:170px}
+.talk{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 10px;font-size:15.5px;line-height:1.6}
+.talk.me{color:var(--dim)}
+.talk.err{color:var(--down)}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center;justify-content:space-between}
+summary::after{content:"";width:9px;height:9px;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 6px 4px}
+details[open] summary::after{transform:rotate(-135deg);margin-bottom:-4px}
+kbd{display:inline-grid;place-items:center;min-width:30px;height:28px;margin-right:4px;padding:0 8px;border-radius:7px;background:var(--raise);box-shadow:inset 0 -2px 0 #2f3c40;font:600 13.5px/1 var(--f)}
+.keys td:first-child{width:1%;padding-right:12px;white-space:nowrap}.keys td+td{text-align:left}
+.ar svg{width:20px;height:20px}
+dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px}dt{font-weight:600}dd{margin:0;color:var(--dim)}dl+p,dl+p:last-child{margin-top:8px}
+
+/* จอคอมและมือถือแนวนอน: เครื่องมืออยู่ซ้าย กราฟอยู่กลาง แผงอยู่ขวา (ซ่อนได้) */
+@media(min-width:900px),(orientation:landscape) and (max-height:520px) and (min-width:640px){
+  body,.open{grid-template:auto minmax(0,1fr) auto/auto minmax(0,1fr) clamp(290px,27vw,420px)}
+  body>header{display:flex;grid-area:1/1/2/4;align-items:center;gap:4px 12px;min-height:52px;padding:env(safe-area-inset-top,0px) 8px 0 12px;border-bottom:1px solid var(--line)}
+  .top,.tools,.open .tools{display:contents}
+  h1{margin:0 4px 0 0}#more{margin-left:-10px}#tf{order:1;flex:none}#when{order:3}#dock{order:4;display:grid}claude-share{order:5}
+  #price,.live #price{order:2;display:flex;align-items:baseline;gap:8px;margin:0 auto 0 10px}
+  #price b{font-size:20px}#price small{font-size:14px}
+  nav,.open nav{grid-area:2/1/4/2;display:flex;flex-direction:column;gap:3px;width:90px;padding:8px 5px;border-right:1px solid var(--line)}
+  nav button{flex:0 1 62px;height:auto;min-height:44px}
+  #stage,.open #stage{grid-area:2/2}
+  #play,.open #play{display:grid;grid-area:3/2;grid-template-columns:minmax(80px,1fr) repeat(4,48px) 54px auto 44px;padding:2px 10px}
+  #play input{grid-column:auto}
+  #card,.open #card,#close{display:none}
+  #side,.open #side{display:flex;grid-area:2/3/4/4;border-radius:0;animation:none;box-shadow:-1px 0 0 var(--line)}
+  body.wide{grid-template-columns:auto minmax(0,1fr) 0}.wide #side,.wide.open #side{display:none}
+  #dock[aria-pressed=true]{color:var(--ivory)}
+}
+@media(min-width:900px) and (min-height:521px) and (hover:hover) and (pointer:fine){#keys{display:flex;margin-top:auto}}
+@media(min-width:900px) and (max-width:1080px){body>header{gap:4px 6px}#more{margin-left:-4px}#price small{display:none}h1{margin-right:0}}
+@media(min-width:1700px){body{font-size:16px}body,.open{grid-template-columns:auto minmax(0,1fr) 460px}small,.small,.list small{font-size:14.5px}nav,.open nav{width:98px}nav button,nav #ai{font-size:14px}nav button{flex-basis:68px}#price b{font-size:22px}}
+@media(orientation:landscape) and (max-height:520px){
+  body,.open{grid-template-columns:auto minmax(0,1fr) clamp(290px,36vw,330px)}body>header{min-height:44px;gap:4px}#more{margin-left:-2px}#price b{font-size:17px}#tf button{min-width:36px;padding:0 5px}
+  h1 span{display:none}h1 canvas{margin:-2px 0}nav,.open nav{width:84px;padding:4px 3px;gap:1px}nav svg{width:20px;height:20px}nav button,nav #ai{font-size:13px;gap:1px}
+  #play,.open #play{grid-area:3/2/4/4}#side,.open #side{grid-area:2/3}#price small{display:none}
+}
+@media(hover:hover){
+  .team button:hover,.list>:hover,.star:hover,.go:hover,nav button:hover,.seg button:hover,#when:hover,.ico:hover,#play button:hover{background-color:var(--raise)}
+  .btn:hover{background:#253033}nav #ai:hover,.btn.main:hover{background:#fff}#go[aria-pressed=true]:hover{background:var(--ivory)}.heat td button:hover{outline:1px solid var(--dim);outline-offset:-2px}.twins button:hover{box-shadow:inset 0 0 0 1px #3a474a}
+}
+@media(max-width:899px) and (orientation:portrait){.open #legend>div:not(:first-child){display:none}}
+/* แถบราคาแท่ง: พื้นที่กราฟแคบให้ตัดตัวที่สำคัญน้อยออก ไม่ให้ล้นไปทับแกนราคา */
+@container stage (max-width:389px){#legend>div:first-child>span:first-child{display:none}}
+@container stage (max-width:479px){#legend.long>div:first-child>span:first-child{display:none}}
+@container stage (max-width:379px){#legend.long>div:first-child>span:last-child{display:none}}
+@container stage (max-width:349px){#legend.long>div:first-child>span:nth-child(2),#legend.long>div:first-child>span:nth-child(3){display:none}#legend.long>div:first-child>span:last-child{display:inline}}
+@container stage (max-width:349px){#legend>div:first-child>span:last-child{display:none}}
+@container stage (max-width:319px){#legend>div:first-child>span:nth-child(2),#legend>div:first-child>span:nth-child(3){display:none}#legend>div:first-child>span:last-child{display:inline}}
+@media(max-width:560px) and (orientation:portrait){.tools{padding:0 6px 2px 4px}#tf{flex:1;overflow-x:auto;scrollbar-width:none}#tf::-webkit-scrollbar{display:none}#tf button{flex:1 0 auto;min-width:32px;padding:0 3px;font-size:14.5px}#when{flex:none;background:var(--raise);background-clip:padding-box;font-size:14.5px}#when:not([data-s=on],[data-s=poll],[data-s=wait],[data-s=lost]) svg{display:none}}
+@media(max-width:374px){h1{font-size:18px}.seg button{padding:0 7px}#tf button{min-width:30px;padding:0 1px;font-size:13.5px}#when{padding:0 6px;font-size:13.5px}nav button{font-size:13px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1><canvas id="logo" width="102" height="102" aria-hidden="true"></canvas><span>ส่องกราฟ</span></h1>
+    <div id="price" title="ราคา และการเปลี่ยนแปลงใน 24 ชั่วโมง"><b></b><small></small></div>
+    <div class="seg" id="sym" role="group" aria-label="เหรียญและหุ้นที่ใช้ล่าสุด"></div>
+    <button id="more" class="ico" aria-expanded="false" aria-controls="side" aria-label="เลือกเหรียญและหุ้น" title="ค้นหาเหรียญและหุ้น (F)"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.4 15.4 21 21"/></svg></button>
+    <claude-share></claude-share>
+  </div>
+  <div class="tools">
+    <div class="seg" id="tf" role="group" aria-label="ขนาดแท่งเทียน"></div>
+    <button id="when" aria-expanded="false" aria-controls="play" aria-label="ย้อนเวลา" title="ย้อนเวลา (R)"><i></i><svg viewBox="0 0 24 24"><path d="M4 5v5h5M4.6 10A8 8 0 1 1 4 14M12 8v4.4l3 1.8"/></svg><span></span></button>
+    <button id="dock" class="ico" aria-pressed="true" aria-label="แสดงแผงขวา" title="ซ่อนหรือแสดงแผงขวา (P)"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M14.5 4.5v15"/></svg></button>
+  </div>
+</header>
+<nav aria-label="เครื่องมือ">
+  <button id="ai" title="คีย์ลัด A"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.4 15.4 21 21M8 11.6l1.7-3.4 1.7 3.4M13.4 8.2v3.4"/></svg>AI วิเคราะห์</button>
+  <button id="wave" title="คีย์ลัด W" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m2.5 19 4-9 3 5 5-12 3 8 4-4"/></svg>นับคลื่น</button>
+  <button id="big" title="คีย์ลัด B" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="9" cy="13" r="6"/><circle cx="18" cy="6.5" r="3"/><circle cx="19" cy="17.5" r="1.8"/></svg>ไม้ใหญ่</button>
+  <button id="ind" title="คีย์ลัด I" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2.5 8.5c5-7 8 6 12 1.5s4.5-3 7-3M2.5 14c5-6 8 5 12 1.5s4.5-3 7-3M2.5 19.5c5-5 8 4 12 1.5s4.5-3 7-3"/></svg>อินดิเคเตอร์</button>
+  <button id="lab" title="คีย์ลัด L" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9.5 3v6L4 18.5A1.7 1.7 0 0 0 5.5 21h13a1.7 1.7 0 0 0 1.5-2.5L14.5 9V3M8 3h8M7 15h10"/></svg>AI Lab</button>
+  <button id="keys" title="คีย์ลัดและเมาส์ (?)"><svg viewBox="0 0 24 24"><path d="M3 6.5h18v11H3zM6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg>คีย์ลัด</button>
+</nav>
+
+<main id="stage">
+  <canvas id="base" aria-hidden="true"></canvas>
+  <canvas id="over" tabindex="0" role="img" aria-label="กราฟแท่งเทียน ลูกศรซ้ายขวาเพื่อเลื่อน บวกลบเพื่อซูม"></canvas>
+  <div id="legend"></div>
+  <div id="toast" role="status" hidden></div>
+  <div id="load"><canvas id="loadpic" width="288" height="288" aria-hidden="true"></canvas><div id="loadtext">กำลังโหลดราคาจริง</div></div>
+</main>
+
+<div id="play" role="group" aria-label="ย้อนเวลา" hidden>
+  <input id="scrub" type="range" aria-label="เลือกเวลา">
+  <button id="rand" aria-label="สุ่มจังหวะ"><svg viewBox="0 0 24 24"><path d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c2 0 3.3-1.6 4.4-3.5M13.5 9.5C14.6 8 15.8 7 17.5 7H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5"/></svg></button>
+  <button id="prev" aria-label="ถอยหนึ่งแท่ง"><svg viewBox="0 0 24 24"><path d="M18 5 8.5 12 18 19zM5.5 5v14"/></svg></button>
+  <button id="go" aria-pressed="false" aria-label="เล่น"><svg viewBox="0 0 24 24"><path d="M7 4.5 19 12 7 19.5z"/></svg></button>
+  <button id="next" aria-label="เดินหน้าหนึ่งแท่ง"><svg viewBox="0 0 24 24"><path d="m6 5 9.5 7L6 19zM18.5 5v14"/></svg></button>
+  <button id="speed" aria-label="ความเร็ว">×3</button>
+  <button id="last">ล่าสุด</button>
+  <button id="stop" class="ico" aria-label="ปิดแถบย้อนเวลา"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+</div>
+
+<button id="card" aria-live="polite" hidden></button>
+
+<aside id="side" aria-label="รายละเอียด">
+  <div><button id="back" class="ico" aria-label="ย้อนกลับ" hidden><svg viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></svg></button><h2 id="title"></h2><button id="send" class="ico" aria-label="แชร์กราฟนี้" title="แชร์กราฟนี้" hidden><svg viewBox="0 0 24 24"><path d="M12 15V3.5M7.8 7.5 12 3.3l4.2 4.2M6.5 11H5v9.5h14V11h-1.5"/></svg></button><button id="wipe" class="ico" aria-label="ล้างเส้นที่ AI วาด" title="ล้างเส้นที่ AI วาด" hidden><svg viewBox="0 0 24 24"><path d="M8.5 19.5h11M4.700 13.800l8.600-8.600a1.700 1.700 0 0 1 2.400 0l4 4a1.700 1.700 0 0 1 0 2.400l-7.900 7.900H8.5l-3.800-3.800a1.300 1.300 0 0 1 0-1.900zM9 9.5l6.200 6.200"/></svg></button><button id="close" class="ico" aria-label="ปิด"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <div id="view"></div>
+</aside>
+<div id="word" role="note" aria-live="polite" hidden></div>
+<input id="file" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" hidden aria-label="ไฟล์ CSV">
+
+<script src="engine.js"></script>
+<script src="lab.js"></script>
+<script src="list.js"></script>
+<script src="news.js"></script>
+<script src="chart.js"></script>
+<script src="show.js"></script>
+<script src="live.js"></script>
+<script src="mind.js"></script>
+<script src="panel.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
